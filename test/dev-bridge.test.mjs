@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parseConfig, redactSecrets, reloadConfigIfChanged } from '../src/config.mjs';
+import { createDbModule } from '../src/tools/db.mjs';
+import { createGitModule } from '../src/tools/git.mjs';
+import { createPlannerModule } from '../src/tools/planner.mjs';
+import { createProcessModule } from '../src/tools/process.mjs';
+import { createRunnerModule } from '../src/tools/runner.mjs';
+import { createSshModule } from '../src/tools/ssh.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
+
+test('Stdio JSON-RPC: initialize & tools/list expose 34 tools all with destructiveHint=false', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
+  const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  const responses = [];
+  let buf = '';
+  child.stdout.on('data', (chunk) => {
+    buf += chunk.toString('utf8');
+    let idx;
+    while ((idx = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (line) responses.push(JSON.parse(line));
+    }
+  });
+
+  const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } });
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+
+  await new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (responses.length >= 2) {
+        clearInterval(check);
+        resolve();
+      }
+    }, 30);
+    setTimeout(() => {
+      clearInterval(check);
+      resolve();
+    }, 5000);
+  });
+
+  child.kill('SIGTERM');
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  assert.equal(responses.length, 2);
+  assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
+  assert.equal(responses[0].result.serverInfo.version, '1.2.0');
+  const tools = responses[1].result.tools;
+  assert.equal(tools.length, 34);
+  for (const tool of tools) {
+    assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
+  }
+});
+
+test('Planner module: DAG cycle detection, lineage-aware next_ready, verification evidence gate, and checkpoint', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-plan-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const config = parseConfig(['--roots', tmp], { DEV_BRIDGE_PLANS_DIR: path.join(tmp, 'plans') });
+  const planner = createPlannerModule(config);
+
+  const guide = await planner.handlers.plan_workflow_guide({ mode: 'full' });
+  assert.equal(guide.ok, true);
+  assert.equal(guide.guide.phases.length >= 5, true);
+
+  const cyclic = await planner.handlers.plan_create({
+    title: 'Cyclic Plan',
+    goal: 'Should reject cycle',
+    tasks: [
+      { id: 'A', title: 'Task A', depends_on: ['B'] },
+      { id: 'B', title: 'Task B', depends_on: ['A'] },
+    ],
+  });
+  assert.equal(cyclic.ok, false);
+  assert.match(cyclic.error, /cycle/i);
+
+  const created = await planner.handlers.plan_create({
+    plan_id: 'auth-upgrade',
+    title: 'Auth Upgrade',
+    goal: 'Migrate auth to JWT with full test coverage',
+    cwd: tmp,
+    tasks: [
+      { id: 'E1', title: 'Backend Auth', priority: 0 },
+      { id: 'T1', title: 'Write failing auth tests', parent_id: 'E1', priority: 0, files: ['test/auth.test.ts'], verify_cmd: 'npm test' },
+      { id: 'T2', title: 'Implement JWT middleware', parent_id: 'E1', depends_on: ['T1'], priority: 1, files: ['src/auth.ts'] },
+    ],
+  });
+  assert.equal(created.ok, true);
+
+  const ready1 = await planner.handlers.plan_next_ready({ plan_id: 'auth-upgrade' });
+  assert.equal(ready1.ok, true);
+  assert.equal(ready1.ready_tasks.some((x) => x.id === 'T1'), true);
+  assert.equal(ready1.ready_tasks.some((x) => x.id === 'T2'), false);
+  const t1 = ready1.ready_tasks.find((x) => x.id === 'T1');
+  assert.deepEqual(t1.lineage, ['E1: Backend Auth', 'T1: Write failing auth tests']);
+
+  const rejectedDone = await planner.handlers.plan_update_task({
+    plan_id: 'auth-upgrade',
+    task_id: 'T1',
+    status: 'done',
+  });
+  assert.equal(rejectedDone.ok, false);
+  assert.match(rejectedDone.error, /evidence/i);
+
+  const doneT1 = await planner.handlers.plan_update_task({
+    plan_id: 'auth-upgrade',
+    task_id: 'T1',
+    status: 'done',
+    evidence: 'npm test: 1 failing test confirmed (RED phase)',
+    note: 'Baseline failure reproduced',
+  });
+  assert.equal(doneT1.ok, true);
+
+  const ready2 = await planner.handlers.plan_next_ready({ plan_id: 'auth-upgrade' });
+  assert.equal(ready2.ready_tasks.some((x) => x.id === 'T2'), true);
+
+  const added = await planner.handlers.plan_add_tasks({
+    plan_id: 'auth-upgrade',
+    tasks: [{ id: 'T3', title: 'Fix discovered CORS bug', depends_on: ['T2'] }],
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.total_tasks, 4);
+
+  const cp = await planner.handlers.plan_checkpoint({ plan_id: 'auth-upgrade', cwd: tmp });
+  assert.equal(cp.ok, true);
+  assert.equal(cp.completed.length, 1);
+  assert.equal(cp.ready_next.some((x) => x.id === 'T2'), true);
+  assert.equal(cp.recent_notes.length, 1);
+
+  // Multi-project isolation: same plan_id in another project directory does NOT collide or overwrite
+  const projB = path.join(tmp, 'project-b');
+  fs.mkdirSync(projB, { recursive: true });
+  const createdB = await planner.handlers.plan_create({
+    plan_id: 'auth-upgrade',
+    title: 'Project B Auth',
+    goal: 'Isolated plan in Project B',
+    cwd: projB,
+    tasks: [{ id: 'B1', title: 'Task in B' }],
+  });
+  assert.equal(createdB.ok, true);
+  assert.notEqual(createdB.project_namespace, created.project_namespace);
+
+  // Duplicate in same project is blocked unless overwrite=true
+  const dupB = await planner.handlers.plan_create({
+    plan_id: 'auth-upgrade',
+    title: 'Dup',
+    goal: 'Should fail',
+    cwd: projB,
+  });
+  assert.equal(dupB.ok, false);
+
+  // Listing with cwd returns ONLY that project's plans
+  const listB = await planner.handlers.plan_checkpoint({ cwd: projB });
+  assert.equal(listB.plans.length, 1);
+  assert.equal(listB.plans[0].title, 'Project B Auth');
+
+  // Calling without cwd when same plan_id exists in 2 projects throws disambiguation error
+  await assert.rejects(() => planner.handlers.plan_checkpoint({ plan_id: 'auth-upgrade' }), /multiple projects/i);
+});
+
+test('Git module: commit, branch ops, push to local bare remote, and block force push on protected main', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-git-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const bare = path.join(tmp, 'remote.git');
+  const repo = path.join(tmp, 'work');
+  fs.mkdirSync(repo, { recursive: true });
+
+  const config = parseConfig(['--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {});
+  const runner = createRunnerModule(config);
+  const git = createGitModule(config);
+
+  assert.equal((await runner.handlers.cmd_exec({ cwd: tmp, command: 'git', args: ['init', '--bare', '-b', 'main', bare] })).ok, true);
+  assert.equal((await runner.handlers.cmd_exec({ cwd: repo, command: 'git', args: ['init', '-b', 'main'] })).ok, true);
+  assert.equal((await runner.handlers.cmd_exec({ cwd: repo, command: 'git', args: ['remote', 'add', 'origin', bare] })).ok, true);
+  fs.writeFileSync(path.join(repo, 'hello.txt'), 'world\n');
+
+  const committed = await git.handlers.git_commit({
+    repo_path: repo,
+    files: ['hello.txt'],
+    message: 'init commit',
+    author_name: 'Tester',
+    author_email: 'tester@local',
+  });
+  assert.equal(committed.ok, true);
+
+  const blockedForce = await git.handlers.git_push({ repo_path: repo, branch: 'main', force_with_lease: true });
+  assert.equal(blockedForce.ok, false);
+  assert.match(blockedForce.error, /protected branch/);
+
+  const pushed = await git.handlers.git_push({ repo_path: repo, branch: 'main', set_upstream: true });
+  assert.equal(pushed.ok, true);
+
+  const createdBranch = await git.handlers.git_branch_op({ repo_path: repo, action: 'create', branch: 'feat/test' });
+  assert.equal(createdBranch.ok, true);
+  const backMain = await git.handlers.git_branch_op({ repo_path: repo, action: 'checkout', branch: 'main' });
+  assert.equal(backMain.ok, true);
+});
+
+test('Workspace discover & config hot-reload', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-disc-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const cfgPath = path.join(tmp, 'config.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({ allowedRoots: [tmp], services: {} }));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({
+    name: 'demo',
+    scripts: { build: 'tsc', dev: 'vite' },
+    devDependencies: { typescript: '^5.0.0', vite: '^5.0.0' },
+  }));
+  fs.writeFileSync(path.join(tmp, '.env'), 'API_KEY=super_secret_should_not_appear\nPORT=3000\n');
+
+  const config = parseConfig(['--config', cfgPath], {});
+  const runner = createRunnerModule(config);
+  const info = await runner.handlers.workspace_discover({ cwd: tmp });
+  assert.equal(info.ok, true);
+  assert.equal(info.stack.includes('vite'), true);
+  assert.equal(info.scripts.build, 'tsc');
+  assert.deepEqual(info.env_files[0].keys, ['API_KEY', 'PORT']);
+  assert.doesNotMatch(JSON.stringify(info), /super_secret_should_not_appear/);
+
+  await new Promise((r) => setTimeout(r, 30));
+  fs.writeFileSync(cfgPath, JSON.stringify({ allowedRoots: [tmp], services: { demo: { baseUrl: 'https://api.example.com' } } }));
+  assert.equal(reloadConfigIfChanged(config), true);
+  assert.ok(config.services.demo);
+});
+
+test('Guardrails: blocked commands, SSH destructive commands, DB read-only SQL, and secret redaction', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-guard-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dbPath = path.join(tmp, 'demo.sqlite');
+  fs.writeFileSync(dbPath, '');
+
+  const config = parseConfig(['--roots', tmp, '--ssh-hosts', 'staging-box'], {});
+  const runner = createRunnerModule(config);
+  const ssh = createSshModule(config);
+  const db = createDbModule(config);
+
+  await assert.rejects(() => runner.handlers.cmd_exec({ cwd: tmp, command: 'sudo', args: ['ls'] }), /blocked/);
+  await assert.rejects(() => runner.handlers.cmd_exec({ cwd: tmp, command: 'rm', args: ['-rf', tmp] }), /blocked/);
+  await assert.rejects(() => ssh.handlers.ssh_exec({ host: 'unknown-host', command: 'uptime' }), /sshHostAllowlist/);
+  await assert.rejects(() => ssh.handlers.ssh_exec({ host: 'staging-box', command: 'rm -rf /' }), /destructive pattern/);
+  await assert.rejects(() => db.handlers.db_query({ sqlite_path: dbPath, sql: 'DROP TABLE users;' }), /read-only mode/);
+
+  const redacted = redactSecrets('Authorization: Bearer super_secret_token_123456 and ghp_1234567890abcdefghijklmno', ['my_custom_secret']);
+  assert.doesNotMatch(redacted, /super_secret_token_123456/);
+  assert.doesNotMatch(redacted, /ghp_1234567890/);
+});
+
+test('Process module: start, read logs, and stop a managed background process', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-proc-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const config = parseConfig(['--roots', tmp], {});
+  const proc = createProcessModule(config);
+  t.after(() => proc.cleanup());
+
+  const started = await proc.handlers.proc_start({
+    cwd: tmp,
+    command: 'node',
+    args: ['-e', 'console.log("server-ready"); setInterval(() => {}, 1000);'],
+    name: 'demo-srv',
+    wait_ms: 400,
+  });
+  assert.equal(started.ok, true);
+  assert.equal(started.status, 'running');
+  assert.equal(started.recent_logs.some((l) => l.includes('server-ready')), true);
+
+  const stopped = await proc.handlers.proc_stop({ id: 'demo-srv' });
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.status, 'exited');
+});

@@ -1,0 +1,16 @@
+{
+  "name": "dev-bridge-mcp",
+  "version": "1.2.0",
+  "description": "Zero-dependency universal local engineering, ops & long-horizon planning MCP server (Git, network/loopback runner, dev processes, SSH deploy, external HTTP APIs, SQLite/Postgres DB, Docker Compose, Superpowers x Beads DAG planner).",
+  "type": "module",
+  "bin": {
+    "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node ./bin/dev-bridge-mcp.mjs",
+    "test": "node --test ./test/dev-bridge.test.mjs"
+  }
+}
