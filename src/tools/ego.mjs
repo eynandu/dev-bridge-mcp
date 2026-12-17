@@ -1,81 +1,69 @@
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { runProcess } from '../proc.mjs';
+import {
+  CLICKABLE_INSTALLER_PATH,
+  INSTALL_SCRIPT,
+  PLIST_PATH,
+  callBridge,
+  checkBridgeHealth,
+  ensureBridgeRunning,
+  uninstallBridgeService,
+  writeClickableInstaller,
+} from '../ego-service.mjs';
+import { log, runProcess } from '../proc.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const INSTALL_SCRIPT = path.resolve(__dirname, '../../bin/install-ego-bridge.mjs');
-const TOKEN_PATH = path.join(os.homedir(), '.dev-bridge-mcp', 'ego-bridge.token');
+export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = {}) {
+  const port = config.egoBridgePort || 47891;
 
-function readBridgeToken() {
-  try {
-    if (!fs.existsSync(TOKEN_PATH)) return null;
-    return fs.readFileSync(TOKEN_PATH, 'utf8').trim() || null;
-  } catch {
-    return null;
+  // Non-blocking background self-bootstrap on MCP startup (disabled in unit tests via env)
+  if (process.platform === 'darwin' && process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP !== '0') {
+    void bootstrapFn({ port, forceRestart: false, allowPopup: false })
+      .then((res) => {
+        if (res?.ok && res.action !== 'already_running') {
+          log(`ego-host-bridge auto-bootstrapped on startup (action=${res.action}, pid=${res.pid}, port=${res.port})`);
+        }
+      })
+      .catch(() => {
+        // Silent best-effort on startup; ego_status / ego_exec / ego_setup will report details if needed
+      });
   }
-}
 
-function callBridge(port, method, reqPath, payload = null, timeoutMs = 120_000) {
-  return new Promise((resolve) => {
-    const token = readBridgeToken();
-    if (!token) {
-      resolve({ connected: false, error: 'Bridge token not found (host bridge not installed/running).' });
-      return;
-    }
-
-    const bodyStr = payload ? JSON.stringify(payload) : null;
-    const req = http.request(
-      {
-        hostname: '127.0.0.1',
-        port,
-        path: reqPath,
-        method,
-        timeout: timeoutMs,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(bodyStr ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(bodyStr) } : {}),
-        },
-      },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            resolve({ connected: true, status: res.statusCode, data: parsed });
-          } catch (err) {
-            resolve({ connected: false, error: `Invalid bridge response: ${err.message}` });
-          }
-        });
-      }
-    );
-
-    req.on('timeout', () => {
-      req.destroy(new Error('Bridge request timed out'));
-    });
-    req.on('error', (err) => {
-      resolve({ connected: false, error: err.message });
-    });
-
-    if (bodyStr) req.write(bodyStr);
-    req.end();
-  });
-}
-
-export function createEgoModule(config) {
   const tools = [
     {
       name: 'ego_status',
-      description: 'Check ego-browser CLI and macOS host-bridge daemon availability (required when running inside sandboxed GUI apps like Gemini App so ego-browser can reach ego lite via macOS XPC).',
+      description: 'Check ego-browser CLI, macOS LaunchAgent installation, and host-bridge daemon health. Supports optional auto_heal=true to automatically start/restart the daemon if paused or down.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      inputSchema: { type: 'object', properties: {} },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          auto_heal: {
+            type: 'boolean',
+            description: 'If true and the host bridge is down, attempt silent auto-start/restart before reporting status. Default false.',
+          },
+        },
+      },
+    },
+    {
+      name: 'ego_setup',
+      description: 'Install, restart, or repair the macOS ego-host-bridge LaunchAgent daemon so ego-browser works seamlessly from sandboxed GUI apps. Uses 3-tier recovery: silent launchctl -> macOS authorization popup -> clickable installer.',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['ensure', 'restart', 'uninstall'],
+            description: '"ensure" installs/starts if down (default); "restart" force-restarts the daemon; "uninstall" unloads and removes the LaunchAgent.',
+          },
+          allow_popup: {
+            type: 'boolean',
+            description: 'If silent launchctl is blocked by sandbox, allow macOS native authorization popup via osascript. Default true.',
+          },
+        },
+      },
     },
     {
       name: 'ego_exec',
-      description: 'Execute ego-browser commands or multi-line JavaScript automation scripts (TaskSpace, goto, snapshot, click, fill, screenshot, mouse, keyboard, evaluate, fetch, cdp) via the host-bridge daemon (with direct CLI fallback).',
+      description: 'Execute ego-browser commands or multi-line JavaScript automation scripts (TaskSpace, goto, snapshot, click, fill, screenshot, mouse, keyboard, evaluate, fetch, cdp) via the host-bridge daemon with automatic self-healing restart on crash/pause and direct CLI fallback.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         type: 'object',
@@ -93,25 +81,45 @@ export function createEgoModule(config) {
             type: 'number',
             description: 'Execution timeout in ms, default 120000.',
           },
+          auto_heal: {
+            type: 'boolean',
+            description: 'Automatically install/restart ego-host-bridge and retry once if the bridge is unreachable or crashed. Default true.',
+          },
+          allow_popup: {
+            type: 'boolean',
+            description: 'Allow macOS authorization dialog during auto-heal if silent launchctl is blocked. Default true.',
+          },
         },
       },
     },
   ];
 
   const handlers = {
-    async ego_status() {
-      const port = config.egoBridgePort || 47891;
-      const health = await callBridge(port, 'GET', '/health', null, 3000);
-      const installCmd = `${process.execPath} ${INSTALL_SCRIPT}`;
+    async ego_status({ auto_heal = false } = {}) {
+      let health = await checkBridgeHealth(port, 3000);
+      let recovery = null;
 
-      if (health.connected && health.status === 200 && health.data?.ok) {
+      if (!health.healthy && auto_heal) {
+        recovery = await bootstrapFn({ port, forceRestart: false, allowPopup: false });
+        if (recovery?.ok) {
+          health = await checkBridgeHealth(port, 3000);
+        }
+      }
+
+      const installCmd = `${process.execPath} ${INSTALL_SCRIPT}`;
+      const plistInstalled = fs.existsSync(PLIST_PATH);
+
+      if (health.healthy) {
         const ver = await callBridge(port, 'POST', '/run', { args: ['--version'], timeoutMs: 5000 }, 8000);
         return {
           ok: true,
           mode: 'host-bridge',
           bridge_port: port,
-          bridge_pid: health.data.pid,
+          bridge_pid: health.pid,
+          uptime_sec: health.uptimeSec,
+          launch_agent_installed: plistInstalled,
           ego_version: (ver.data?.stdout || ver.data?.stderr || '').trim(),
+          ...(recovery ? { auto_healed: true, recovery } : {}),
           install_command: installCmd,
         };
       }
@@ -122,16 +130,37 @@ export function createEgoModule(config) {
         mode: 'direct-only',
         bridge_running: false,
         bridge_port: port,
+        launch_agent_installed: plistInstalled,
         bridge_error: health.error,
         ego_cli_available: directVer.code === 0,
         ego_version: (directVer.stdout || directVer.stderr).trim() || null,
-        hint: 'When running inside Gemini App, run install_command once in your Mac terminal to enable full XPC access to ego lite.',
+        ...(recovery ? { recovery } : {}),
+        clickable_installer: fs.existsSync(CLICKABLE_INSTALLER_PATH) ? CLICKABLE_INSTALLER_PATH : writeClickableInstaller(port),
         install_command: installCmd,
+        hint: 'Call ego_setup to auto-install/restart the host bridge, or double-click clickable_installer if sandboxed.',
       };
     },
 
-    async ego_exec({ script, args, timeout_ms = 120_000 } = {}) {
-      const port = config.egoBridgePort || 47891;
+    async ego_setup({ action = 'ensure', allow_popup = true } = {}) {
+      if (action === 'uninstall') {
+        const res = await uninstallBridgeService();
+        return { ...res, action: 'uninstall' };
+      }
+
+      const res = await bootstrapFn({
+        port,
+        forceRestart: action === 'restart',
+        allowPopup: Boolean(allow_popup),
+      });
+
+      return {
+        ...res,
+        requested_action: action,
+        launch_agent_installed: fs.existsSync(PLIST_PATH),
+      };
+    },
+
+    async ego_exec({ script, args, timeout_ms = 120_000, auto_heal = true, allow_popup = true } = {}) {
       let finalArgs = Array.isArray(args) && args.length > 0 ? args.map(String) : null;
       let stdinText = '';
 
@@ -143,7 +172,7 @@ export function createEgoModule(config) {
       }
 
       // 1. Prefer host-side LaunchAgent bridge (outside Gemini App XPC sandbox)
-      const bridgeRes = await callBridge(
+      let bridgeRes = await callBridge(
         port,
         'POST',
         '/run',
@@ -151,14 +180,36 @@ export function createEgoModule(config) {
         timeout_ms + 5000
       );
 
+      let recovery = null;
+      const bridgeDown = !bridgeRes.connected || (bridgeRes.status && bridgeRes.status >= 500);
+
+      // 2. Self-healing: if bridge is down/paused/crashed, auto-install or force-restart and retry once
+      if (bridgeDown && auto_heal) {
+        recovery = await bootstrapFn({
+          port,
+          forceRestart: true,
+          allowPopup: Boolean(allow_popup),
+        });
+        if (recovery?.ok) {
+          bridgeRes = await callBridge(
+            port,
+            'POST',
+            '/run',
+            { args: finalArgs, stdin: stdinText, timeoutMs: timeout_ms },
+            timeout_ms + 5000
+          );
+        }
+      }
+
       if (bridgeRes.connected && bridgeRes.status === 200 && bridgeRes.data) {
         return {
           ...bridgeRes.data,
           via: 'host-bridge',
+          ...(recovery?.ok ? { auto_recovered: true, recovery_action: recovery.action, recovery_tier: recovery.tier } : {}),
         };
       }
 
-      // 2. Fallback to direct CLI execution (works in unsandboxed hosts like Claude Code / Codex)
+      // 3. Fallback to direct CLI execution (works in unsandboxed hosts like Claude Code / Codex)
       const directArgs = stdinText && finalArgs.length === 1 && finalArgs[0] === 'nodejs'
         ? ['nodejs', '-e', stdinText]
         : finalArgs;
@@ -177,9 +228,11 @@ export function createEgoModule(config) {
         timedOut: direct.timedOut,
         stdout: direct.stdout,
         stderr: direct.stderr,
+        ...(recovery ? { recovery } : {}),
         ...(xpcBlocked
           ? {
-              hint: `ego-browser was blocked by macOS XPC sandbox inside GUI app. Run once in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+              clickable_installer: writeClickableInstaller(port),
+              hint: `ego-browser was blocked by macOS XPC sandbox and auto-bootstrap could not bypass it. Double-click ${CLICKABLE_INSTALLER_PATH} or run in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
             }
           : {}),
       };

@@ -130,7 +130,12 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1' } =
     }
 
     if (req.method === 'GET' && req.url === '/health') {
-      send(200, { ok: true, pid: process.pid, port: server.address()?.port || port });
+      send(200, {
+        ok: true,
+        pid: process.pid,
+        port: server.address()?.port || port,
+        uptimeSec: Math.floor(process.uptime()),
+      });
       return;
     }
 

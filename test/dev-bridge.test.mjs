@@ -19,10 +19,11 @@ import { createSshModule } from '../src/tools/ssh.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 39 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, DEV_BRIDGE_EGO_AUTO_BOOTSTRAP: '0' },
   });
 
   const responses = [];
@@ -59,9 +60,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 39 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.4.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.5.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 39);
+  assert.equal(tools.length, 40);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -317,18 +318,63 @@ test('Skills module: list, filter, read SKILL.md, read bundled resource, and blo
   assert.match(blocked.error, /traversal/i);
 });
 
-test('Ego module: host-bridge daemon auth, ego_status, and ego_exec forwarding', async (t) => {
+test('Ego module: host-bridge daemon auth, ego_status, ego_exec forwarding, and self-healing auto-restart', async (t) => {
   const bridge = await startEgoHostBridge({ port: 0 });
-  t.after(() => bridge.server.close());
+  const port = bridge.port;
+  let activeServer = bridge.server;
+  t.after(() => activeServer?.close());
 
-  const config = parseConfig([], { DEV_BRIDGE_EGO_PORT: String(bridge.port) });
-  const ego = createEgoModule(config);
+  const prevAuto = process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP;
+  process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP = '0';
+  t.after(() => {
+    if (prevAuto === undefined) delete process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP;
+    else process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP = prevAuto;
+  });
+
+  let restartCalls = 0;
+  const config = parseConfig([], { DEV_BRIDGE_EGO_PORT: String(port) });
+  const ego = createEgoModule(config, {
+    bootstrapFn: async ({ forceRestart }) => {
+      if (activeServer && !forceRestart) {
+        return { ok: true, tier: 'launchctl', action: 'already_running', pid: process.pid, port };
+      }
+      if (activeServer) {
+        await new Promise((resolve) => activeServer.close(resolve));
+        activeServer = null;
+      }
+      restartCalls += 1;
+      const restarted = await startEgoHostBridge({ port });
+      activeServer = restarted.server;
+      return { ok: true, tier: 'launchctl', action: forceRestart ? 'restarted' : 'installed', pid: process.pid, port };
+    },
+  });
 
   const status = await ego.handlers.ego_status();
   assert.equal(status.ok, true);
   assert.equal(status.mode, 'host-bridge');
-  assert.equal(status.bridge_port, bridge.port);
+  assert.equal(status.bridge_port, port);
 
   const res = await ego.handlers.ego_exec({ args: ['--version'] });
   assert.equal(res.via, 'host-bridge');
+  assert.equal(restartCalls, 0);
+
+  // Simulate daemon crash/pause -> ego_exec should auto-restart and retry seamlessly
+  await new Promise((resolve) => activeServer.close(resolve));
+  activeServer = null;
+
+  const healed = await ego.handlers.ego_exec({ args: ['--version'] });
+  assert.equal(healed.via, 'host-bridge');
+  assert.equal(healed.auto_recovered, true);
+  assert.equal(healed.recovery_action, 'restarted');
+  assert.equal(restartCalls, 1);
+
+  // ego_setup ensure (already running) & restart (force restart)
+  const setupEnsure = await ego.handlers.ego_setup({ action: 'ensure', allow_popup: false });
+  assert.equal(setupEnsure.ok, true);
+  assert.equal(setupEnsure.action, 'already_running');
+
+  const setupRestart = await ego.handlers.ego_setup({ action: 'restart', allow_popup: false });
+  assert.equal(setupRestart.ok, true);
+  assert.equal(setupRestart.action, 'restarted');
+  assert.equal(restartCalls, 2);
 });

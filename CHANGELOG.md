@@ -4,6 +4,13 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-17
+
+### Added
+- 新增 `src/ego-service.mjs` 与 `ego_setup` 工具（10 大模块共 40 个工具），支持 MCP 启动后台静默自举与三级授权阶梯（静默 `launchctl` → macOS 原生 `osascript` 弹窗授权 → 自动生成可双击 `~/.dev-bridge-mcp/Install-Ego-Bridge.command`）。
+- `ego_exec` 内置异常自愈：桥接守护进程暂停、崩溃或返回 5xx 时自动重启并重试一次；`LaunchAgent` 配置 `ThrottleInterval: 3` + `KeepAlive: true` 双保险保活。
+- `ego_status` 新增 `auto_heal` 参数及 `uptime_sec` / `launch_agent_installed` 状态回报。
+
 ## [1.4.0] - 2026-12-17
 
 ### Added
