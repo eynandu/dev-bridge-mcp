@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { buildEnhancedEnv } from '../src/proc.mjs';
+
+const DEFAULT_PORT = Number(process.env.DEV_BRIDGE_EGO_PORT || 47891);
+const STATE_DIR = path.join(os.homedir(), '.dev-bridge-mcp');
+const TOKEN_PATH = path.join(STATE_DIR, 'ego-bridge.token');
+
+function ensureToken() {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  if (fs.existsSync(TOKEN_PATH)) {
+    const existing = fs.readFileSync(TOKEN_PATH, 'utf8').trim();
+    if (existing.length >= 32) return existing;
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(TOKEN_PATH, `${token}\n`, { mode: 0o600 });
+  try {
+    fs.chmodSync(TOKEN_PATH, 0o600);
+  } catch {
+    // ignore
+  }
+  return token;
+}
+
+function runEgoBrowser(args, { stdinText = '', timeoutMs = 120_000, cwd } = {}) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const child = spawn('ego-browser', args, {
+      cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(),
+      env: buildEnhancedEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: false,
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    const maxChars = 120_000;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, 3000).unref();
+    }, Math.min(Math.max(Number(timeoutMs) || 120_000, 1000), 600_000));
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+      if (stdout.length > maxChars * 2) stdout = `[...truncated...]\n${stdout.slice(-maxChars)}`;
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+      if (stderr.length > maxChars * 2) stderr = `[...truncated...]\n${stderr.slice(-maxChars)}`;
+    });
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ ok: false, code: -1, stdout, stderr: `${stderr}\n${err.message}`.trim(), elapsedMs: Date.now() - start, timedOut });
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({
+        ok: code === 0,
+        code: code ?? -1,
+        stdout: stdout.length > maxChars ? `[...truncated...]\n${stdout.slice(-maxChars)}` : stdout,
+        stderr: stderr.length > maxChars ? `[...truncated...]\n${stderr.slice(-maxChars)}` : stderr,
+        elapsedMs: Date.now() - start,
+        timedOut,
+      });
+    });
+
+    if (stdinText) {
+      child.stdin.write(stdinText);
+    }
+    child.stdin.end();
+  });
+}
+
+function readJsonBody(req, limitBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > limitBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(new Error(`Invalid JSON body: ${err.message}`));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1' } = {}) {
+  const token = ensureToken();
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status, body) => {
+      const payload = JSON.stringify(body);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(payload);
+    };
+
+    const auth = req.headers.authorization || '';
+    if (auth !== `Bearer ${token}`) {
+      send(401, { ok: false, error: 'Unauthorized' });
+      return;
+    }
+
+    if (req.method === 'GET' && req.url === '/health') {
+      send(200, { ok: true, pid: process.pid, port: server.address()?.port || port });
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/run') {
+      try {
+        const body = await readJsonBody(req);
+        const args = Array.isArray(body.args) ? body.args.map(String) : [];
+        if (args.length === 0) {
+          send(400, { ok: false, error: 'Missing args array' });
+          return;
+        }
+        const result = await runEgoBrowser(args, {
+          stdinText: typeof body.stdin === 'string' ? body.stdin : '',
+          timeoutMs: body.timeoutMs,
+          cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
+        });
+        send(200, result);
+      } catch (err) {
+        send(400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    send(404, { ok: false, error: 'Not found' });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(port, host, () => {
+      const actualPort = server.address().port;
+      process.stderr.write(`[ego-host-bridge] listening on ${host}:${actualPort} (pid=${process.pid})\n`);
+      resolve({ server, port: actualPort, token });
+    });
+  });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startEgoHostBridge().catch((err) => {
+    process.stderr.write(`[ego-host-bridge] failed to start: ${err.message}\n`);
+    process.exit(1);
+  });
+}

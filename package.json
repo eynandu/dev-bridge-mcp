@@ -1,16 +1,20 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.3.0",
-  "description": "Zero-dependency universal local engineering, ops, global skills & long-horizon planning MCP server (Git, network/loopback runner, dev processes, SSH deploy, external HTTP APIs, SQLite/Postgres DB, Docker Compose, Superpowers x Beads DAG planner, ~/.agents/skills loader).",
+  "version": "1.4.0",
+  "description": "Zero-dependency universal local engineering, ops, global skills, ego-browser bridge & long-horizon planning MCP server (Git, network/loopback runner, dev processes, SSH deploy, external HTTP APIs, SQLite/Postgres DB, Docker Compose, Superpowers x Beads DAG planner, ~/.agents/skills loader, ego-browser LaunchAgent bridge).",
   "type": "module",
   "bin": {
-    "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs"
+    "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs",
+    "dev-bridge-ego-daemon": "./bin/ego-host-bridge.mjs",
+    "dev-bridge-install-ego": "./bin/install-ego-bridge.mjs"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "scripts": {
     "start": "node ./bin/dev-bridge-mcp.mjs",
+    "ego-bridge": "node ./bin/ego-host-bridge.mjs",
+    "install:ego-bridge": "node ./bin/install-ego-bridge.mjs",
     "test": "node --test ./test/dev-bridge.test.mjs"
   }
 }

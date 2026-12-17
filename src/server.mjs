@@ -3,6 +3,7 @@ import { parseConfig, reloadConfigIfChanged, writeAudit } from './config.mjs';
 import { log } from './proc.mjs';
 import { createDbModule } from './tools/db.mjs';
 import { createDockerModule } from './tools/docker.mjs';
+import { createEgoModule } from './tools/ego.mjs';
 import { createGitModule } from './tools/git.mjs';
 import { createHttpModule } from './tools/http.mjs';
 import { createPlannerModule } from './tools/planner.mjs';
@@ -12,7 +13,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.3.0';
+const SERVER_VERSION = '1.4.0';
 
 function sendJson(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -32,6 +33,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
     docker: createDockerModule,
     planner: createPlannerModule,
     skills: createSkillsModule,
+    ego: createEgoModule,
   };
 
   const tools = [];

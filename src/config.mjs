@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills'];
+export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills', 'ego'];
 
 export const DEFAULT_ALLOWED_BINS = [
   'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'tsx',
@@ -192,6 +192,8 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     cliSkillsDir || env.DEV_BRIDGE_SKILLS_DIR || fileConfig.skillsDir || path.join(home, '.agents', 'skills')
   );
 
+  const egoBridgePort = Number(env.DEV_BRIDGE_EGO_PORT || fileConfig.egoBridgePort || 47891);
+
   return {
     _argv: argv,
     _env: env,
@@ -211,6 +213,7 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     auditLogPath,
     plansDir,
     skillsDir,
+    egoBridgePort,
     extraPath: splitList(fileConfig.envPathPrefix),
   };
 }

@@ -6,7 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseConfig, redactSecrets, reloadConfigIfChanged } from '../src/config.mjs';
+import { startEgoHostBridge } from '../bin/ego-host-bridge.mjs';
 import { createDbModule } from '../src/tools/db.mjs';
+import { createEgoModule } from '../src/tools/ego.mjs';
 import { createGitModule } from '../src/tools/git.mjs';
 import { createPlannerModule } from '../src/tools/planner.mjs';
 import { createProcessModule } from '../src/tools/process.mjs';
@@ -17,7 +19,7 @@ import { createSshModule } from '../src/tools/ssh.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 37 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 39 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -57,9 +59,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 37 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.3.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.4.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 37);
+  assert.equal(tools.length, 39);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -313,4 +315,20 @@ test('Skills module: list, filter, read SKILL.md, read bundled resource, and blo
   const blocked = await skills.handlers.skills_read_resource({ skill_name: 'demo-skill', relative_path: '../../outside.txt' });
   assert.equal(blocked.ok, false);
   assert.match(blocked.error, /traversal/i);
+});
+
+test('Ego module: host-bridge daemon auth, ego_status, and ego_exec forwarding', async (t) => {
+  const bridge = await startEgoHostBridge({ port: 0 });
+  t.after(() => bridge.server.close());
+
+  const config = parseConfig([], { DEV_BRIDGE_EGO_PORT: String(bridge.port) });
+  const ego = createEgoModule(config);
+
+  const status = await ego.handlers.ego_status();
+  assert.equal(status.ok, true);
+  assert.equal(status.mode, 'host-bridge');
+  assert.equal(status.bridge_port, bridge.port);
+
+  const res = await ego.handlers.ego_exec({ args: ['--version'] });
+  assert.equal(res.via, 'host-bridge');
 });

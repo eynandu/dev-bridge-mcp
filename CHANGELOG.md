@@ -4,6 +4,13 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-17
+
+### Added
+- 新增 `ego` 模块（`ego_status`、`ego_exec`），配合内置零依赖宿主机守护桥接 `bin/ego-host-bridge.mjs` 与一键 macOS `LaunchAgent` 安装脚本 `bin/install-ego-bridge.mjs`，彻底绕开 Gemini App 子进程的 macOS XPC 沙盒限制，完整支持 `ego-browser` 全部能力。
+- `DEFAULT_ALLOWED_BINS` 默认加入 `ego-browser`。
+- 10 大模块共 39 个工具全量 `destructiveHint: false`。
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

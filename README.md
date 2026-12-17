@@ -1,10 +1,10 @@
 # dev-bridge-mcp
 
-面向多项目日常研发、运维、全局 Skills 加载与长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.3.0）。
+面向多项目日常研发、运维、全局 Skills 加载、Ego 浏览器自动化与长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.4.0）。
 
-融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **本地免授权工程桥接** + **全局 Skills 只读加载**：
+融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **本地免授权工程桥接** + **全局 Skills 只读加载** + **Ego 宿主机桥接**：
 - **零外部依赖**：无需 `npm install`，直接由 Node 18+ 启动。
-- **全量免弹窗标注**：9 大模块共 **37 个工具**均显式声明 `destructiveHint: false`。
+- **全量免弹窗标注**：10 大模块共 **39 个工具**均显式声明 `destructiveHint: false`。
 - **多项目零干扰隔离**：长程规划按项目绝对路径哈希分目录存储（`~/.dev-bridge-mcp/plans/<folder>-<hash>/`），不污染业务 Git。
 - **配置热加载**：修改 `~/.dev-bridge-mcp/config.json` 新增外部服务、数据库、SSH 主机或目录后**自动生效，无需重启客户端**。
 - **全工具链自动兼容**：自动注入 Homebrew、nvm、fnm、Volta、pyenv、conda、Cargo、Go、Bun 的 `PATH`。
@@ -34,11 +34,11 @@
 
 ### 2. 配置免弹窗权限（关键一步）
 
-添加完成后，点进 `dev-bridge` 详情页的 **「可执行的操作」**，Gemini App 会按 `readOnlyHint` 自动把 37 个工具分为两组：
+添加完成后，点进 `dev-bridge` 详情页的 **「可执行的操作」**，Gemini App 会按 `readOnlyHint` 自动把 39 个工具分为两组：
 
-1. **只读组**（`skills_list`、`skills_read`、`skills_read_resource`、`git_status_summary`、`env_doctor`、`workspace_discover`、`proc_logs`、`port_check`、`ssh_list_hosts`、`http_list_services`、`db_schema`、`db_query`、`docker_ps`、`docker_logs`、`plan_workflow_guide`、`plan_next_ready`、`plan_checkpoint` 等）：
+1. **只读组**（`ego_status`、`skills_list`、`skills_read`、`skills_read_resource`、`git_status_summary`、`env_doctor`、`workspace_discover`、`proc_logs`、`port_check`、`ssh_list_hosts`、`http_list_services`、`db_schema`、`db_query`、`docker_ps`、`docker_logs`、`plan_workflow_guide`、`plan_next_ready`、`plan_checkpoint` 等）：
    - 默认即为 **「始终允许」**，无需调整。
-2. **写入/删除组**（`git_commit`、`git_push`、`git_pr_create`、`project_run_script`、`package_install`、`cmd_exec`、`proc_start`、`ssh_exec`、`plan_create`、`plan_update_task` 等）：
+2. **写入/删除组**（`ego_exec`、`git_commit`、`git_push`、`git_pr_create`、`project_run_script`、`package_install`、`cmd_exec`、`proc_start`、`ssh_exec`、`plan_create`、`plan_update_task` 等）：
    - 默认会显示 **「始终询问」**。
    - **日常研发一键免弹窗**：直接点击 **「写入/删除」标题右侧的总下拉框**，切换为 **「始终允许」**。
    - **稳妥折中方案**：先把分组总开关设为 **「始终允许」**，再单独把 `ssh_exec` 或 `git_push` 改回 **「始终询问」**，兼顾丝滑与生产安全。
@@ -51,7 +51,17 @@
 
 能返回本机工具链版本（Node / Git / `gh` / Docker 等）以及 `~/.agents/skills` 列表，即表示配置成功。
 
-> **与 `media-craft-mcp` 搭配**：`dev-bridge-mcp` 专注研发、Git、运维、全局 Skills 与长程规划；音视频剪辑与 Remotion 渲染由 `media-craft-mcp` 负责，两个 MCP 可同时挂载、互不冲突。
+### 4. 开启 Ego 浏览器完整能力（解决 macOS XPC 沙盒限制）
+
+Gemini App 内的 MCP 子进程受 macOS XPC 沙盒隔离，无法直接拉起或连接 `ego lite` 的桌面 IPC。在宿主机终端一次性注册随登录自启的本地轻量桥接守护进程即可打通全部 `ego-browser` 能力（支持登录态复用、反检测、多账号隔离、`nodejs` Playwright 脚本等）：
+
+```bash
+/opt/homebrew/bin/node /Users/wuji/Smssy/Code/wuji/agent-toolkit/mcps/dev-bridge-mcp/bin/install-ego-bridge.mjs
+```
+
+注册完成后重启/重连 Gemini App，即可直接调用 `ego_status` 与 `ego_exec`。
+
+> **与 `media-craft-mcp` 搭配**：`dev-bridge-mcp` 专注研发、Git、运维、全局 Skills、Ego 浏览器桥接与长程规划；音视频剪辑与 Remotion 渲染由 `media-craft-mcp` 负责，两个 MCP 可同时挂载、互不冲突。
 
 ## 在 Claude Code / Cursor / Codex 中配置（JSON）
 
@@ -73,14 +83,19 @@
 ### 可选启动参数 / 环境变量
 
 - `--roots <dir1,dir2>`（或 `DEV_BRIDGE_ROOTS`）：授权操作的工作区根目录（例如 `/Users/wuji/Smssy/Code`，其下所有新旧项目自动生效）。
-- `--modules <list>`（或 `DEV_BRIDGE_MODULES`）：按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills`。
+- `--modules <list>`（或 `DEV_BRIDGE_MODULES`）：按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills,ego`。
 - `--skills-dir <path>`（或 `DEV_BRIDGE_SKILLS_DIR`）：全局 Skills 目录，默认 `~/.agents/skills`。
 - `--config <path>`（或 `DEV_BRIDGE_CONFIG`）：配置文件路径，默认 `~/.dev-bridge-mcp/config.json`（参考 `config.example.json`）。
 - `--ssh-hosts <h1,h2>`（或 `DEV_BRIDGE_SSH_HOSTS`）：可选 SSH Host 白名单。
 - `--allow-bins <b1,b2>`（或 `DEV_BRIDGE_ALLOW_BINS`）：向 `cmd_exec` 额外追加允许的可执行文件名。
 - `--audit-log <path>`（或 `DEV_BRIDGE_AUDIT_LOG`）：审计日志路径，默认 `~/.dev-bridge-mcp/audit.jsonl`。
+- `DEV_BRIDGE_EGO_PORT`：宿主机 Ego Bridge 监听端口（默认 `47891`，仅绑定 `127.0.0.1` 并使用 `~/.dev-bridge-mcp/ego-bridge.token` 鉴权）。
 
-## 内置工具清单（9 大模块 · 37 个）
+## 内置工具清单（10 大模块 · 39 个）
+
+### 0. Ego 浏览器自动化桥接（`ego` · 2 个）
+- `ego_status`：检查本机 `ego-browser` CLI、宿主机 `ego-host-bridge` 守护进程及 `ego lite` 就绪状态（只读免弹窗）。
+- `ego_exec`：执行 `ego-browser` 命令或多行 Playwright `nodejs` 脚本（支持 `script` 自动通过 stdin 传入，优先走宿主机桥接绕开 macOS XPC 沙盒，未启动桥接时自动回退直连并提示安装命令）。
 
 ### 1. 全局 Skills 只读加载（`skills` · 3 个，默认全部只读免弹窗）
 - `skills_list`：列出 `~/.agents/skills`（或 `--skills-dir`）中已安装的全局技能，支持软链与 `query` 关键词过滤。
