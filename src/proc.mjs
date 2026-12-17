@@ -50,11 +50,19 @@ export function buildEnhancedEnv(extraPath = [], extraEnv = {}) {
   const existing = (process.env.PATH || '').split(':').filter(Boolean);
   const merged = [...new Set([...candidates, ...existing])].join(':');
 
-  return {
+  const mergedEnv = {
     ...process.env,
     ...extraEnv,
     PATH: merged,
   };
+
+  // On macOS, Go/CLI binaries (e.g. gh) spawned under GUI apps may fail Keychain x509 verification
+  // (OSStatus -26276). Pointing SSL_CERT_FILE to the system PEM bundle avoids Keychain dependency.
+  if (!mergedEnv.SSL_CERT_FILE && fs.existsSync('/etc/ssl/cert.pem')) {
+    mergedEnv.SSL_CERT_FILE = '/etc/ssl/cert.pem';
+  }
+
+  return mergedEnv;
 }
 
 export function log(msg) {
