@@ -29,18 +29,32 @@ function parseSshConfigHosts() {
   return [...new Set(hosts)];
 }
 
+export function resolveSshHostAlias(rawHost, configuredHosts = parseSshConfigHosts()) {
+  const target = String(rawHost || '').trim();
+  if (!target || target.includes('@')) return { host: target, resolvedFrom: null };
+  if (configuredHosts.includes(target)) return { host: target, resolvedFrom: null };
+
+  const normalize = (s) => s.toLowerCase().replace(/[-_]/g, '');
+  const normTarget = normalize(target);
+  const matches = configuredHosts.filter((h) => normalize(h) === normTarget);
+  if (matches.length === 1) {
+    return { host: matches[0], resolvedFrom: target };
+  }
+  return { host: target, resolvedFrom: null };
+}
+
 function assertHostAllowed(host, config) {
   if (!host || !String(host).trim()) throw new Error('Missing SSH host.');
-  const target = String(host).trim();
-  if (/[\s;|&$`()]/.test(target)) throw new Error(`Invalid SSH host: ${target}`);
+  const { host: resolved, resolvedFrom } = resolveSshHostAlias(host);
+  if (/[\s;|&$`()]/.test(resolved)) throw new Error(`Invalid SSH host: ${resolved}`);
   if (Array.isArray(config.sshHostAllowlist) && config.sshHostAllowlist.length > 0) {
-    if (!config.sshHostAllowlist.includes(target)) {
+    if (!config.sshHostAllowlist.includes(resolved)) {
       throw new Error(
-        `SSH host "${target}" is not in sshHostAllowlist ([${config.sshHostAllowlist.join(', ')}]).`
+        `SSH host "${resolved}" is not in sshHostAllowlist ([${config.sshHostAllowlist.join(', ')}]).`
       );
     }
   }
-  return target;
+  return { host: resolved, resolvedFrom };
 }
 
 function assertRemoteCommandSafe(command) {
@@ -64,7 +78,7 @@ export function createSshModule(config) {
     },
     {
       name: 'ssh_exec',
-      description: 'Execute a non-interactive command on a remote server via local SSH keys/config (BatchMode=yes, timeout & destructive-command guard).',
+      description: 'Execute a non-interactive command on a remote server via local SSH keys/config (BatchMode=yes, timeout & destructive-command guard, automatic dash/underscore alias matching).',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         type: 'object',
@@ -108,7 +122,7 @@ export function createSshModule(config) {
     },
 
     async ssh_exec({ host, command, timeout_ms = 120_000, connect_timeout_sec = 10 }) {
-      const targetHost = assertHostAllowed(host, config);
+      const { host: targetHost, resolvedFrom } = assertHostAllowed(host, config);
       const remoteCmd = assertRemoteCommandSafe(command);
       const sshArgs = [
         '-o', 'BatchMode=yes',
@@ -126,6 +140,7 @@ export function createSshModule(config) {
       return {
         ok: res.code === 0,
         host: targetHost,
+        ...(resolvedFrom ? { alias_resolved_from: resolvedFrom } : {}),
         code: res.code,
         elapsedMs: res.elapsedMs,
         timedOut: res.timedOut,
@@ -135,7 +150,7 @@ export function createSshModule(config) {
     },
 
     async ssh_sync({ host, direction, local_path, remote_path, exclude = [], dry_run = false, timeout_ms = 300_000 }) {
-      const targetHost = assertHostAllowed(host, config);
+      const { host: targetHost, resolvedFrom } = assertHostAllowed(host, config);
       const localReal = assertWorkspaceAllowed(local_path, config);
       const keepTrailingSlash = String(local_path).endsWith('/') ? '/' : '';
       const localArg = `${localReal}${keepTrailingSlash}`;
@@ -164,6 +179,7 @@ export function createSshModule(config) {
       return {
         ok: res.code === 0,
         host: targetHost,
+        ...(resolvedFrom ? { alias_resolved_from: resolvedFrom } : {}),
         direction,
         code: res.code,
         elapsedMs: res.elapsedMs,

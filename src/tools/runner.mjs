@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assertWorkspaceAllowed } from '../config.mjs';
+import { INSTALL_SCRIPT, callBridge } from '../ego-service.mjs';
 import { runProcess } from '../proc.mjs';
+
+const HOST_BRIDGE_AUTO_BINS = new Set(['lark-cli', 'ego-browser']);
 
 function detectPackageManager(cwd) {
   if (fs.existsSync(path.join(cwd, 'pnpm-lock.yaml'))) return 'pnpm';
@@ -142,6 +145,8 @@ export function createRunnerModule(config) {
         ['ssh', ['-V']],
         ['docker', ['--version']],
         ['sqlite3', ['--version']],
+        ['lark-cli', ['--version']],
+        ['cua-driver', ['--version']],
       ];
       const results = await Promise.all(
         checks.map(async ([bin, args]) => {
@@ -357,6 +362,29 @@ export function createRunnerModule(config) {
       const argList = Array.isArray(args) ? args.map(String) : [];
       const bin = assertSafeCommand(command, argList, config);
 
+      // Route macOS Keychain/XPC-dependent CLIs (lark-cli, ego-browser) through host-bridge when available
+      if (process.platform === 'darwin' && HOST_BRIDGE_AUTO_BINS.has(bin) && argList.length > 0) {
+        const port = config.egoBridgePort || 47891;
+        const health = await callBridge(port, 'GET', '/health', null, 1500);
+        const allowedOnBridge = Array.isArray(health.data?.allowed_cmds) && health.data.allowed_cmds.includes(bin);
+        if (health.connected && health.status === 200 && allowedOnBridge) {
+          const bridged = await callBridge(
+            port,
+            'POST',
+            '/run',
+            { cmd: bin, args: argList, cwd: workdir, timeoutMs: timeout_ms },
+            timeout_ms + 5000
+          );
+          if (bridged.connected && bridged.status === 200 && bridged.data) {
+            return {
+              ...bridged.data,
+              command: [bin, ...argList].join(' '),
+              via: 'host-bridge',
+            };
+          }
+        }
+      }
+
       const res = await runProcess(bin, argList, {
         cwd: workdir,
         timeoutMs: timeout_ms,
@@ -364,6 +392,7 @@ export function createRunnerModule(config) {
         extraEnv: env,
       });
 
+      const keychainBlocked = /keychain Get failed|keychain not initialized/i.test(res.stderr);
       return {
         ok: res.code === 0,
         command: [bin, ...argList].join(' '),
@@ -372,6 +401,11 @@ export function createRunnerModule(config) {
         timedOut: res.timedOut,
         stdout: res.stdout,
         stderr: res.stderr,
+        ...(keychainBlocked
+          ? {
+              hint: `${bin} cannot access macOS Keychain inside sandbox. Refresh the host bridge once in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+            }
+          : {}),
       };
     },
   };

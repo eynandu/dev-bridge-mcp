@@ -10,7 +10,7 @@ export const DEFAULT_ALLOWED_BINS = [
   'go', 'cargo', 'rustc', 'make', 'cmake', 'gradle', 'mvn',
   'git', 'gh', 'glab', 'docker', 'docker-compose', 'kubectl', 'helm',
   'curl', 'lsof', 'rsync', 'scp', 'ssh', 'swift', 'xcodebuild', 'brew',
-  'sqlite3', 'psql', 'mysql', 'redis-cli', 'ego-browser',
+  'sqlite3', 'psql', 'mysql', 'redis-cli', 'ego-browser', 'lark-cli', 'cua-driver',
 ];
 
 export const DEFAULT_PROTECTED_BRANCHES = ['main', 'master', 'production', 'prod', 'release'];

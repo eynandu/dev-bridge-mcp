@@ -14,7 +14,7 @@ import { createPlannerModule } from '../src/tools/planner.mjs';
 import { createProcessModule } from '../src/tools/process.mjs';
 import { createRunnerModule } from '../src/tools/runner.mjs';
 import { createSkillsModule } from '../src/tools/skills.mjs';
-import { createSshModule } from '../src/tools/ssh.mjs';
+import { createSshModule, resolveSshHostAlias } from '../src/tools/ssh.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
@@ -60,7 +60,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.5.1');
+  assert.equal(responses[0].result.serverInfo.version, '1.6.0');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 40);
   for (const tool of tools) {
@@ -258,6 +258,10 @@ test('Guardrails: blocked commands, SSH destructive commands, DB read-only SQL, 
   const redacted = redactSecrets('Authorization: Bearer super_secret_token_123456 and ghp_1234567890abcdefghijklmno', ['my_custom_secret']);
   assert.doesNotMatch(redacted, /super_secret_token_123456/);
   assert.doesNotMatch(redacted, /ghp_1234567890/);
+
+  const resolved = resolveSshHostAlias('mini-win11', ['mini_win11', 'vps-ali']);
+  assert.equal(resolved.host, 'mini_win11');
+  assert.equal(resolved.resolvedFrom, 'mini-win11');
 });
 
 test('Process module: start, read logs, and stop a managed background process', async (t) => {

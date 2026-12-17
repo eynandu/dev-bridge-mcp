@@ -11,6 +11,9 @@ const DEFAULT_PORT = Number(process.env.DEV_BRIDGE_EGO_PORT || 47891);
 const STATE_DIR = path.join(os.homedir(), '.dev-bridge-mcp');
 const TOKEN_PATH = path.join(STATE_DIR, 'ego-bridge.token');
 
+export const HOST_BRIDGE_ALLOWED_CMDS = ['ego-browser', 'lark-cli', 'cua-driver', 'gh'];
+const ALLOWED_CMD_SET = new Set(HOST_BRIDGE_ALLOWED_CMDS);
+
 function ensureToken() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
   if (fs.existsSync(TOKEN_PATH)) {
@@ -27,10 +30,10 @@ function ensureToken() {
   return token;
 }
 
-function runEgoBrowser(args, { stdinText = '', timeoutMs = 120_000, cwd } = {}) {
+function runHostCommand(cmd, args, { stdinText = '', timeoutMs = 120_000, cwd } = {}) {
   return new Promise((resolve) => {
     const start = Date.now();
-    const child = spawn('ego-browser', args, {
+    const child = spawn(cmd, args, {
       cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(),
       env: buildEnhancedEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -135,6 +138,7 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1', on
         pid: process.pid,
         port: server.address()?.port || port,
         uptimeSec: Math.floor(process.uptime()),
+        allowed_cmds: HOST_BRIDGE_ALLOWED_CMDS,
       });
       return;
     }
@@ -155,12 +159,17 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1', on
     if (req.method === 'POST' && req.url === '/run') {
       try {
         const body = await readJsonBody(req);
+        const cmd = typeof body.cmd === 'string' && body.cmd.trim() ? path.basename(body.cmd.trim()) : 'ego-browser';
+        if (!ALLOWED_CMD_SET.has(cmd)) {
+          send(400, { ok: false, error: `Command "${cmd}" is not allowed on host bridge.` });
+          return;
+        }
         const args = Array.isArray(body.args) ? body.args.map(String) : [];
         if (args.length === 0) {
           send(400, { ok: false, error: 'Missing args array' });
           return;
         }
-        const result = await runEgoBrowser(args, {
+        const result = await runHostCommand(cmd, args, {
           stdinText: typeof body.stdin === 'string' ? body.stdin : '',
           timeoutMs: body.timeoutMs,
           cwd: typeof body.cwd === 'string' ? body.cwd : undefined,

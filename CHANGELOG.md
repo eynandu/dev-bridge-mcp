@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+### Added & Improved
+- **飞书 CLI（`lark-cli`）宿主机桥接支持**：宿主机守护进程 `bin/ego-host-bridge.mjs` 升级为通用白名单命令桥接（支持 `ego-browser`、`lark-cli`、`cua-driver`、`gh`），`cmd_exec` 自动识别并将 `lark-cli` 路由至沙盒外宿主机执行，直接复用 macOS Keychain 登录态，彻底消除 `keychain Get failed` 报错。
+- **`DEFAULT_ALLOWED_BINS` 与 `env_doctor`**：新增 `lark-cli` 与 `cua-driver` 默认白名单及可用性检测。
+- **SSH 别名容错**：`ssh_exec` / `ssh_sync` 自动在 `~/.ssh/config` 中对中划线/下划线进行唯一等价匹配（例如 `mini-win11` 自动解析为 `mini_win11`）。
+- 保持 40 个工具名不变，Gemini App 无需删除重配 MCP。
+
 ## [1.5.1] - 2026-12-17
 
 ### Fixed & Improved
