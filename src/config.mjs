@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner'];
+export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills'];
 
 export const DEFAULT_ALLOWED_BINS = [
   'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'tsx',
@@ -79,6 +79,7 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
   let cliSshHosts = null;
   let cliAllowBins = null;
   let cliAuditLog = null;
+  let cliSkillsDir = null;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -108,6 +109,10 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
       cliAuditLog = argv[++i];
     } else if (arg.startsWith('--audit-log=')) {
       cliAuditLog = arg.slice('--audit-log='.length);
+    } else if (arg === '--skills-dir') {
+      cliSkillsDir = argv[++i];
+    } else if (arg.startsWith('--skills-dir=')) {
+      cliSkillsDir = arg.slice('--skills-dir='.length);
     }
   }
 
@@ -183,6 +188,10 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     env.DEV_BRIDGE_PLANS_DIR || fileConfig.plansDir || path.join(home, '.dev-bridge-mcp', 'plans')
   );
 
+  const skillsDir = safeRealpath(
+    cliSkillsDir || env.DEV_BRIDGE_SKILLS_DIR || fileConfig.skillsDir || path.join(home, '.agents', 'skills')
+  );
+
   return {
     _argv: argv,
     _env: env,
@@ -201,6 +210,7 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     databases,
     auditLogPath,
     plansDir,
+    skillsDir,
     extraPath: splitList(fileConfig.envPathPrefix),
   };
 }

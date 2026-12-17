@@ -11,12 +11,13 @@ import { createGitModule } from '../src/tools/git.mjs';
 import { createPlannerModule } from '../src/tools/planner.mjs';
 import { createProcessModule } from '../src/tools/process.mjs';
 import { createRunnerModule } from '../src/tools/runner.mjs';
+import { createSkillsModule } from '../src/tools/skills.mjs';
 import { createSshModule } from '../src/tools/ssh.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 34 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 37 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -56,9 +57,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 34 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.2.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.3.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 34);
+  assert.equal(tools.length, 37);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -277,4 +278,39 @@ test('Process module: start, read logs, and stop a managed background process', 
   const stopped = await proc.handlers.proc_stop({ id: 'demo-srv' });
   assert.equal(stopped.ok, true);
   assert.equal(stopped.status, 'exited');
+});
+
+test('Skills module: list, filter, read SKILL.md, read bundled resource, and block traversal', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-skills-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const skillsDir = path.join(tmp, 'skills');
+  const demoSkill = path.join(skillsDir, 'demo-skill');
+  fs.mkdirSync(path.join(demoSkill, 'references'), { recursive: true });
+  fs.writeFileSync(
+    path.join(demoSkill, 'SKILL.md'),
+    '---\nname: demo-skill\ndescription: "Demo skill for testing"\n---\n# Demo\nRun check.'
+  );
+  fs.writeFileSync(path.join(demoSkill, 'references', 'guide.md'), 'hello resource');
+  fs.writeFileSync(path.join(tmp, 'outside.txt'), 'secret');
+
+  const config = parseConfig(['--roots', tmp, '--skills-dir', skillsDir], {});
+  const skills = createSkillsModule(config);
+
+  const listed = await skills.handlers.skills_list({ query: 'demo' });
+  assert.equal(listed.ok, true);
+  assert.equal(listed.count, 1);
+  assert.equal(listed.skills[0].name, 'demo-skill');
+
+  const read = await skills.handlers.skills_read({ skill_name: 'demo-skill' });
+  assert.equal(read.ok, true);
+  assert.match(read.content, /Run check/);
+  assert.deepEqual(read.bundled_files, ['references/guide.md']);
+
+  const res = await skills.handlers.skills_read_resource({ skill_name: 'demo-skill', relative_path: 'references/guide.md' });
+  assert.equal(res.ok, true);
+  assert.equal(res.content, 'hello resource');
+
+  const blocked = await skills.handlers.skills_read_resource({ skill_name: 'demo-skill', relative_path: '../../outside.txt' });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /traversal/i);
 });

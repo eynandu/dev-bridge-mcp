@@ -2,6 +2,7 @@
   "allowedRoots": [
     "/Users/wuji/Smssy/Code"
   ],
+  "skillsDir": "~/.agents/skills",
   "envPathPrefix": [
     "/opt/homebrew/bin",
     "/usr/local/bin"

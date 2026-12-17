@@ -8,10 +8,11 @@ import { createHttpModule } from './tools/http.mjs';
 import { createPlannerModule } from './tools/planner.mjs';
 import { createProcessModule } from './tools/process.mjs';
 import { createRunnerModule } from './tools/runner.mjs';
+import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.2.0';
+const SERVER_VERSION = '1.3.0';
 
 function sendJson(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -30,6 +31,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
     db: createDbModule,
     docker: createDockerModule,
     planner: createPlannerModule,
+    skills: createSkillsModule,
   };
 
   const tools = [];

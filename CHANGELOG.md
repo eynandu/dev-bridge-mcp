@@ -4,6 +4,13 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- 新增 `skills` 只读模块（`skills_list`、`skills_read`、`skills_read_resource`），支持从 `~/.agents/skills`（或 `--skills-dir` / `DEV_BRIDGE_SKILLS_DIR`）按需加载全局 Agent Skills 与附属资源文件，内置路径穿越与软链逃逸拦截。
+- `env_doctor` 新增 `gh` CLI 与 `skills_dir` 可用性检测。
+- `README.md` 新增完整的 Gemini App 自定义 MCP 配置与免弹窗权限设置教程。
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
