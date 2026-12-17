@@ -1,6 +1,6 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Zero-dependency universal local engineering, ops, global skills, ego-browser bridge & long-horizon planning MCP server (Git, network/loopback runner, dev processes, SSH deploy, external HTTP APIs, SQLite/Postgres DB, Docker Compose, Superpowers x Beads DAG planner, ~/.agents/skills loader, ego-browser LaunchAgent bridge).",
   "type": "module",
   "bin": {

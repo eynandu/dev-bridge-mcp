@@ -261,6 +261,36 @@ export async function uninstallBridgeService() {
   return { ok: true, unloaded: res.ok, plist_removed: !fs.existsSync(PLIST_PATH) };
 }
 
+async function tryBridgeSelfRestart(port) {
+  const before = await checkBridgeHealth(port, 2000);
+  if (!before.healthy) {
+    return { ok: false, error: 'Bridge not currently reachable for self-restart.' };
+  }
+  const oldPid = before.pid;
+  const trigger = await callBridge(port, 'POST', '/restart', {}, 3000);
+  if (!trigger.connected || trigger.status !== 200 || !trigger.data?.ok) {
+    return { ok: false, error: trigger.error || `HTTP ${trigger.status}` };
+  }
+
+  // Wait for launchd (KeepAlive + ThrottleInterval=3) to respawn a new PID
+  const deadline = Date.now() + 9000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 350));
+    const after = await checkBridgeHealth(port, 1200);
+    if (after.healthy && after.pid && after.pid !== oldPid) {
+      return {
+        ok: true,
+        tier: 'bridge-self-restart',
+        action: 'restarted',
+        old_pid: oldPid,
+        pid: after.pid,
+        port: after.port,
+      };
+    }
+  }
+  return { ok: false, error: 'Bridge exited on /restart but launchd did not respawn a new PID within 9s.' };
+}
+
 export async function ensureBridgeRunning({
   port = 47891,
   forceRestart = false,
@@ -288,6 +318,16 @@ export async function ensureBridgeRunning({
 
   inflightBootstrap = (async () => {
     try {
+      // Tier 0 (for forceRestart when bridge is alive): self-restart via authenticated POST /restart
+      // Works even inside strict macOS XPC sandboxes where launchctl is blocked.
+      if (forceRestart) {
+        const selfRestart = await tryBridgeSelfRestart(port);
+        if (selfRestart.ok) {
+          lastFailedAt = 0;
+          return selfRestart;
+        }
+      }
+
       // Tier 1: silent launchctl install / kickstart restart
       const tier1 = await tryLaunchctlBootstrap(port, { forceRestart });
       if (tier1.ok) {

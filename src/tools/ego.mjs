@@ -11,6 +11,51 @@ import {
 } from '../ego-service.mjs';
 import { log, runProcess } from '../proc.mjs';
 
+const NEWTAB_AUTO_PATCH_PRELUDE = `
+// [dev-bridge-mcp] Transparently route p1 away from privileged chrome://newtab/ to a clean tab
+(() => {
+  const __origCreate = globalThis.createTaskSpace;
+  if (typeof __origCreate === 'function') {
+    globalThis.createTaskSpace = async (...args) => {
+      const task = await __origCreate(...args);
+      try {
+        const tabs = await task.tabs();
+        const p1 = tabs.find((t) => t.label === 'p1');
+        if (p1 && typeof p1.url === 'string' && p1.url.startsWith('chrome://')) {
+          const cleanPage = await task.newPage();
+          const origPage = task.page.bind(task);
+          task.page = (label) => (label === 'p1' ? cleanPage : origPage(label));
+        }
+      } catch {}
+      return task;
+    };
+  }
+  const __origUse = globalThis.useTaskSpace;
+  if (typeof __origUse === 'function') {
+    globalThis.useTaskSpace = async (...args) => {
+      const task = await __origUse(...args);
+      try {
+        const tabs = await task.tabs();
+        const p1 = tabs.find((t) => t.label === 'p1');
+        const p2 = tabs.find((t) => t.label === 'p2' && t.openedBy === 'agent');
+        if (p1 && typeof p1.url === 'string' && p1.url.startsWith('chrome://') && p2) {
+          const origPage = task.page.bind(task);
+          task.page = (label) => (label === 'p1' ? origPage('p2') : origPage(label));
+        }
+      } catch {}
+      return task;
+    };
+  }
+})();
+`;
+
+function formatOutput(stdout, stderr) {
+  const out = (stdout || '').trim();
+  const err = (stderr || '').trim();
+  if (out && err) return `${out}\n${err}`;
+  return out || err;
+}
+
 export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = {}) {
   const port = config.egoBridgePort || 47891;
 
@@ -44,7 +89,7 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
     },
     {
       name: 'ego_setup',
-      description: 'Install, restart, or repair the macOS ego-host-bridge LaunchAgent daemon so ego-browser works seamlessly from sandboxed GUI apps. Uses 3-tier recovery: silent launchctl -> macOS authorization popup -> clickable installer.',
+      description: 'Install, restart, or repair the macOS ego-host-bridge LaunchAgent daemon so ego-browser works seamlessly from sandboxed GUI apps. Uses sandbox-safe /restart + 3-tier recovery: bridge self-restart -> silent launchctl -> macOS authorization popup -> clickable installer.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
@@ -56,14 +101,14 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
           },
           allow_popup: {
             type: 'boolean',
-            description: 'If silent launchctl is blocked by sandbox, allow macOS native authorization popup via osascript. Default true.',
+            description: 'If silent restart/launchctl is blocked by sandbox, allow macOS native authorization popup via osascript. Default true.',
           },
         },
       },
     },
     {
       name: 'ego_exec',
-      description: 'Execute ego-browser commands or multi-line JavaScript automation scripts (TaskSpace, goto, snapshot, click, fill, screenshot, mouse, keyboard, evaluate, fetch, cdp) via the host-bridge daemon with automatic self-healing restart on crash/pause and direct CLI fallback.',
+      description: 'Execute ego-browser commands or multi-line JavaScript automation scripts (TaskSpace, goto, snapshot, click, fill, screenshot, mouse, keyboard, evaluate, fetch, cdp) via the host-bridge daemon with automatic chrome://newtab p1 bypass, unified output field, self-healing restart on crash/pause, and direct CLI fallback.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         type: 'object',
@@ -88,6 +133,10 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
           allow_popup: {
             type: 'boolean',
             description: 'Allow macOS authorization dialog during auto-heal if silent launchctl is blocked. Default true.',
+          },
+          auto_patch_newtab: {
+            type: 'boolean',
+            description: 'Automatically route task.page("p1") away from privileged chrome://newtab/ to a clean tab so page.goto() never hits "Not allowed". Default true.',
           },
         },
       },
@@ -160,13 +209,14 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
       };
     },
 
-    async ego_exec({ script, args, timeout_ms = 120_000, auto_heal = true, allow_popup = true } = {}) {
+    async ego_exec({ script, args, timeout_ms = 120_000, auto_heal = true, allow_popup = true, auto_patch_newtab = true } = {}) {
       let finalArgs = Array.isArray(args) && args.length > 0 ? args.map(String) : null;
       let stdinText = '';
 
       if (typeof script === 'string' && script.trim()) {
         if (!finalArgs) finalArgs = ['nodejs'];
-        stdinText = script;
+        const shouldPatch = auto_patch_newtab && finalArgs.length === 1 && finalArgs[0] === 'nodejs';
+        stdinText = shouldPatch ? `${NEWTAB_AUTO_PATCH_PRELUDE}\n${script}` : script;
       } else if (!finalArgs) {
         return { ok: false, error: 'Provide either "script" (for ego-browser nodejs) or "args" (for ego-browser CLI).' };
       }
@@ -204,6 +254,7 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
       if (bridgeRes.connected && bridgeRes.status === 200 && bridgeRes.data) {
         return {
           ...bridgeRes.data,
+          output: formatOutput(bridgeRes.data.stdout, bridgeRes.data.stderr),
           via: 'host-bridge',
           ...(recovery?.ok ? { auto_recovered: true, recovery_action: recovery.action, recovery_tier: recovery.tier } : {}),
         };
@@ -228,6 +279,7 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
         timedOut: direct.timedOut,
         stdout: direct.stdout,
         stderr: direct.stderr,
+        output: formatOutput(direct.stdout, direct.stderr),
         ...(recovery ? { recovery } : {}),
         ...(xpcBlocked
           ? {

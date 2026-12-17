@@ -4,6 +4,13 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-17
+
+### Fixed & Improved
+- `ego_exec` 内置透明兼容补丁：自动拦截 `createTaskSpace` / `useTaskSpace` 中默认停在 `chrome://newtab/` 的 `p1` 标签并透明切换到干净空白页，彻底消除 `page.goto()` / `page.info()` 的 `Error: Not allowed` 报错。
+- `ego-host-bridge` 新增鉴权自重启接口 `POST /restart`，配合 `LaunchAgent` `KeepAlive: true` 让 `ego_setup(restart)` 在严格 macOS XPC 沙盒内（无需 `launchctl` 权限）也能无弹窗自重启换新 PID。
+- `ego_exec` 返回新增统一 `output` 字段，解决 `ego-browser nodejs` 将 `console.log` 输出到 `stderr` 导致 `stdout` 为空的困扰。
+
 ## [1.5.0] - 2026-12-17
 
 ### Added

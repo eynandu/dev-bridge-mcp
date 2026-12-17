@@ -60,7 +60,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.5.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.5.1');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 40);
   for (const tool of tools) {

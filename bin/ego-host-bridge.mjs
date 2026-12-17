@@ -113,7 +113,7 @@ function readJsonBody(req, limitBytes = 2 * 1024 * 1024) {
   });
 }
 
-export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1' } = {}) {
+export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1', onRestart } = {}) {
   const token = ensureToken();
 
   const server = http.createServer(async (req, res) => {
@@ -136,6 +136,19 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1' } =
         port: server.address()?.port || port,
         uptimeSec: Math.floor(process.uptime()),
       });
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/restart') {
+      send(200, { ok: true, restarting: true, old_pid: process.pid });
+      setTimeout(() => {
+        if (typeof onRestart === 'function') {
+          onRestart(server);
+          return;
+        }
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 1000).unref();
+      }, 50).unref();
       return;
     }
 
