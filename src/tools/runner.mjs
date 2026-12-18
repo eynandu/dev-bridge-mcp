@@ -5,7 +5,7 @@ import { assertWorkspaceAllowed } from '../config.mjs';
 import { INSTALL_SCRIPT, callBridge } from '../ego-service.mjs';
 import { runProcess } from '../proc.mjs';
 
-const HOST_BRIDGE_AUTO_BINS = new Set(['lark-cli', 'ego-browser']);
+const HOST_BRIDGE_AUTO_BINS = new Set(['lark-cli', 'ego-browser', 'colab']);
 
 function detectPackageManager(cwd) {
   if (fs.existsSync(path.join(cwd, 'pnpm-lock.yaml'))) return 'pnpm';
@@ -147,6 +147,7 @@ export function createRunnerModule(config) {
         ['sqlite3', ['--version']],
         ['lark-cli', ['--version']],
         ['cua-driver', ['--version']],
+        ['colab', ['version']],
       ];
       const results = await Promise.all(
         checks.map(async ([bin, args]) => {
@@ -366,7 +367,7 @@ export function createRunnerModule(config) {
       const argList = Array.isArray(args) ? args.map(String) : [];
       const bin = assertSafeCommand(command, argList, config);
 
-      // Route macOS Keychain/XPC-dependent CLIs (lark-cli, ego-browser) through host-bridge when available
+      // Route macOS Keychain/XPC-dependent CLIs (lark-cli, ego-browser, colab) through host-bridge when available
       if (process.platform === 'darwin' && HOST_BRIDGE_AUTO_BINS.has(bin) && argList.length > 0) {
         const port = config.egoBridgePort || 47891;
         const health = await callBridge(port, 'GET', '/health', null, 1500);
@@ -396,7 +397,7 @@ export function createRunnerModule(config) {
         extraEnv: env,
       });
 
-      const keychainBlocked = /keychain Get failed|keychain not initialized/i.test(res.stderr);
+      const keychainBlocked = /keychain Get failed|keychain not initialized|NoKeyringError|keyring/i.test(res.stderr);
       return {
         ok: res.code === 0,
         command: [bin, ...argList].join(' '),

@@ -11,7 +11,7 @@ const DEFAULT_PORT = Number(process.env.DEV_BRIDGE_EGO_PORT || 47891);
 const STATE_DIR = path.join(os.homedir(), '.dev-bridge-mcp');
 const TOKEN_PATH = path.join(STATE_DIR, 'ego-bridge.token');
 
-export const HOST_BRIDGE_ALLOWED_CMDS = ['ego-browser', 'lark-cli', 'cua-driver', 'gh'];
+export const HOST_BRIDGE_ALLOWED_CMDS = ['ego-browser', 'lark-cli', 'cua-driver', 'gh', 'colab'];
 const ALLOWED_CMD_SET = new Set(HOST_BRIDGE_ALLOWED_CMDS);
 
 function ensureToken() {

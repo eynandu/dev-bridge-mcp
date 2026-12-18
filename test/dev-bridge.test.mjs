@@ -60,7 +60,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.7.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.7.1');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 40);
   for (const tool of tools) {
@@ -262,6 +262,7 @@ test('Guardrails: blocked commands, SSH destructive commands, DB read-only SQL, 
   const resolved = resolveSshHostAlias('mini-win11', ['mini_win11', 'vps-ali']);
   assert.equal(resolved.host, 'mini_win11');
   assert.equal(resolved.resolvedFrom, 'mini-win11');
+  assert.equal(config.allowedBins.includes('colab'), true);
 });
 
 test('Process module: start, read logs, and stop a managed background process', async (t) => {

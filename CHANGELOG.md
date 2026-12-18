@@ -4,6 +4,11 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+### Added & Improved
+- **Google Colab CLI（`colab`）宿主机桥接支持**：将 `colab` 加入 `DEFAULT_ALLOWED_BINS`、`env_doctor` 工具链自检、宿主机桥接白名单（`HOST_BRIDGE_ALLOWED_CMDS`）及 `cmd_exec` 自动路由（`HOST_BRIDGE_AUTO_BINS`），直接复用宿主机 macOS Keychain 的 OAuth2 登录态。
+
 ## [1.7.0] - 2026-12-17
 
 ### Added & Improved

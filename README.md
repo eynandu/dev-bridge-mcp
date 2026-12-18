@@ -1,6 +1,6 @@
 # dev-bridge-mcp
 
-面向多项目日常研发、运维、多目录全局 Skills 加载、Ego 浏览器与飞书 CLI 宿主机桥接、长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.7.0）。
+面向多项目日常研发、运维、多目录全局 Skills 加载、Ego 浏览器与飞书/Colab CLI 宿主机桥接、长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.7.1）。
 
 融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **本地免授权工程桥接** + **全局 Skills 只读加载** + **Ego 自举与自愈桥接**：
 - **零外部依赖**：无需 `npm install`，直接由 Node 18+ 启动。
