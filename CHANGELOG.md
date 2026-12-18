@@ -4,6 +4,17 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-18
+
+### Added & Improved
+- **新增独立 `cdp` 模块（零依赖 Chrome / Edge CDP 浏览器自动化）**：
+  - 新增 3 个独立工具（11 大模块共 **43 个工具**，全量 `destructiveHint: false`）：`cdp_status`、`cdp_launch`、`cdp_exec`。
+  - **自动探测与拉起**：自动检测本机是否已有监听 `9222` 端口的 Chrome/Edge/Brave/Chromium；未启动时自动跨平台查找本机浏览器并以独立持久化 `--user-data-dir`（`~/.dev-bridge-mcp/chrome-cdp-profile`，兼容 Chrome 136+ 安全策略）拉起。
+  - **零依赖原生 CDP 执行**：支持 `tabs`、`new_tab`、`close_tab`、`goto`、`eval`、`text`、`snapshot`、`click`、`fill`、`screenshot` 及任意原始 CDP 协议方法（`raw`），同时暴露 `http_endpoint` 与 `ws_endpoint` 供官方 `chrome-devtools-mcp` 直接复用。
+- **可选外设克制性优化**：
+  - `src/tools/ego.mjs`：macOS 启动后台自举前先探测本机是否安装了 `ego-browser` / `lark-cli` / `colab` 之一，均未安装时跳过 `LaunchAgents` 写入，做到零残留；未装 `ego-browser` 时自动指引改用内置 `cdp_*` 工具。
+  - `src/tools/runner.mjs`：调用未安装的可选 CLI（`lark-cli`、`cua-driver`、`colab`、`ego-browser`）返回友好 `optional_integration` 提示。
+
 ## [1.8.0] - 2026-12-18
 
 ### Added & Improved

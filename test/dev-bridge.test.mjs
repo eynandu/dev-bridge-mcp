@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseConfig, redactSecrets, reloadConfigIfChanged } from '../src/config.mjs';
 import { startEgoHostBridge } from '../bin/ego-host-bridge.mjs';
+import { createCdpModule, detectInstalledBrowsers } from '../src/tools/cdp.mjs';
 import { createDbModule } from '../src/tools/db.mjs';
 import { createEgoModule } from '../src/tools/ego.mjs';
 import { createGitModule } from '../src/tools/git.mjs';
@@ -19,7 +20,7 @@ import { createSshModule, resolveSshHostAlias } from '../src/tools/ssh.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 43 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -60,9 +61,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.8.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.9.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 43);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -429,4 +430,77 @@ test('Ego module: host-bridge daemon auth, ego_status, ego_exec forwarding, and 
   assert.equal(setupRestart.ok, true);
   assert.equal(setupRestart.action, 'restarted');
   assert.equal(restartCalls, 2);
+});
+
+test('CDP module: detect local Chrome/Edge, auto-launch headless CDP, goto/eval/text/snapshot/screenshot, and stop', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-cdp-'));
+  const profileDir = path.join(tmp, 'profile');
+  const port = 19222 + Math.floor(Math.random() * 500);
+  const config = parseConfig(['--roots', tmp], {
+    DEV_BRIDGE_CDP_PORT: String(port),
+    DEV_BRIDGE_CDP_PROFILE_DIR: profileDir,
+  });
+  const cdp = createCdpModule(config);
+  t.after(async () => {
+    try {
+      await cdp.handlers.cdp_launch({ action: 'stop', port });
+    } catch {
+      // ignore
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const before = await cdp.handlers.cdp_status({ port });
+  assert.equal(before.ok, true);
+  assert.equal(before.running, false);
+  assert.equal(Array.isArray(before.installed_browsers), true);
+
+  const installed = detectInstalledBrowsers();
+  if (installed.length === 0) {
+    return;
+  }
+
+  const launched = await cdp.handlers.cdp_launch({ port, profile_dir: profileDir, headless: true, timeout_ms: 15_000 });
+  if (!launched.ok && /EPERM/i.test(launched.error || '')) {
+    // Running inside a restricted macOS Seatbelt sandbox without host-bridge: verify graceful error + hint
+    assert.ok(launched.hint);
+    return;
+  }
+  assert.equal(launched.ok, true, launched.error || 'cdp_launch should succeed');
+  assert.equal(launched.running, true);
+  assert.ok(launched.ws_endpoint);
+
+  const html = encodeURIComponent('<!doctype html><html><head><title>CDP Smoke</title></head><body><h1>Hello CDP</h1><button id="btn" onclick="document.title=\'Clicked\'">Go</button></body></html>');
+  const nav = await cdp.handlers.cdp_exec({ action: 'goto', port, url: `data:text/html,${html}` });
+  assert.equal(nav.ok, true);
+  assert.equal(nav.title, 'CDP Smoke');
+
+  const ev = await cdp.handlers.cdp_exec({ action: 'eval', port, expression: '40 + 2' });
+  assert.equal(ev.ok, true);
+  assert.equal(ev.value, 42);
+
+  const txt = await cdp.handlers.cdp_exec({ action: 'text', port });
+  assert.equal(txt.ok, true);
+  assert.match(txt.text, /Hello CDP/);
+
+  const snap = await cdp.handlers.cdp_exec({ action: 'snapshot', port });
+  assert.equal(snap.ok, true);
+  assert.equal(snap.headings.length, 1);
+  assert.equal(snap.interactive.length, 1);
+
+  const clicked = await cdp.handlers.cdp_exec({ action: 'click', port, selector: '#btn' });
+  assert.equal(clicked.ok, true);
+  const titleAfter = await cdp.handlers.cdp_exec({ action: 'eval', port, expression: 'document.title' });
+  assert.equal(titleAfter.value, 'Clicked');
+
+  const shotPath = path.join(tmp, 'cdp-shot.png');
+  const shot = await cdp.handlers.cdp_exec({ action: 'screenshot', port, save_path: shotPath });
+  assert.equal(shot.ok, true);
+  assert.equal(fs.existsSync(shotPath), true);
+  assert.equal(shot.bytes > 100, true);
+
+  const stopped = await cdp.handlers.cdp_launch({ action: 'stop', port });
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.stopped, true);
 });

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import {
   CLICKABLE_INSTALLER_PATH,
   INSTALL_SCRIPT,
@@ -9,7 +10,24 @@ import {
   uninstallBridgeService,
   writeClickableInstaller,
 } from '../ego-service.mjs';
-import { log, runProcess } from '../proc.mjs';
+import { buildEnhancedEnv, log, runProcess } from '../proc.mjs';
+
+const BRIDGED_OPTIONAL_BINS = ['ego-browser', 'lark-cli', 'colab'];
+
+function hasAnyBridgedCliInstalled(extraPath = []) {
+  const env = buildEnhancedEnv(extraPath);
+  const dirs = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const bin of BRIDGED_OPTIONAL_BINS) {
+    for (const dir of dirs) {
+      try {
+        if (fs.existsSync(path.join(dir, bin))) return true;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return false;
+}
 
 const NEWTAB_AUTO_PATCH_PRELUDE = `
 // [dev-bridge-mcp] Transparently route p1 away from privileged chrome://newtab/ to a clean tab
@@ -59,8 +77,13 @@ function formatOutput(stdout, stderr) {
 export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = {}) {
   const port = config.egoBridgePort || 47891;
 
-  // Non-blocking background self-bootstrap on MCP startup (disabled in unit tests via env)
-  if (process.platform === 'darwin' && process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP !== '0') {
+  // Non-blocking background self-bootstrap on macOS startup ONLY when at least one bridged CLI is installed
+  // (keeps LaunchAgents completely clean for open-source users who don't use ego-browser / lark-cli / colab)
+  if (
+    process.platform === 'darwin' &&
+    process.env.DEV_BRIDGE_EGO_AUTO_BOOTSTRAP !== '0' &&
+    hasAnyBridgedCliInstalled(config.extraPath)
+  ) {
     void bootstrapFn({ port, forceRestart: false, allowPopup: false })
       .then((res) => {
         if (res?.ok && res.action !== 'already_running') {
@@ -174,6 +197,7 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
       }
 
       const directVer = await runProcess('ego-browser', ['--version'], { timeoutMs: 5000, extraPath: config.extraPath });
+      const egoInstalled = directVer.code === 0;
       return {
         ok: true,
         mode: 'direct-only',
@@ -181,12 +205,20 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
         bridge_port: port,
         launch_agent_installed: plistInstalled,
         bridge_error: health.error,
-        ego_cli_available: directVer.code === 0,
-        ego_version: (directVer.stdout || directVer.stderr).trim() || null,
+        ego_cli_available: egoInstalled,
+        ego_version: egoInstalled ? (directVer.stdout || directVer.stderr).trim() : null,
         ...(recovery ? { recovery } : {}),
-        clickable_installer: fs.existsSync(CLICKABLE_INSTALLER_PATH) ? CLICKABLE_INSTALLER_PATH : writeClickableInstaller(port),
-        install_command: installCmd,
-        hint: 'Call ego_setup to auto-install/restart the host bridge, or double-click clickable_installer if sandboxed.',
+        ...(egoInstalled
+          ? {
+              clickable_installer: fs.existsSync(CLICKABLE_INSTALLER_PATH) ? CLICKABLE_INSTALLER_PATH : writeClickableInstaller(port),
+              install_command: installCmd,
+              hint: 'Call ego_setup to auto-install/restart the host bridge, or double-click clickable_installer if sandboxed.',
+            }
+          : {
+              optional_integration: true,
+              fallback_tools: ['cdp_status', 'cdp_launch', 'cdp_exec'],
+              hint: 'ego-browser is an optional integration and is not installed. Use the built-in cdp_status / cdp_launch / cdp_exec tools for zero-dependency Chrome/Edge CDP browser automation.',
+            }),
       };
     },
 
@@ -271,6 +303,7 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
       });
 
       const xpcBlocked = /hiservices-xpcservice|Failed to start ego lite/i.test(direct.stderr);
+      const notInstalled = direct.code !== 0 && /ENOENT|not found|not recognized/i.test(direct.stderr);
       return {
         ok: direct.code === 0,
         via: 'direct',
@@ -281,12 +314,18 @@ export function createEgoModule(config, { bootstrapFn = ensureBridgeRunning } = 
         stderr: direct.stderr,
         output: formatOutput(direct.stdout, direct.stderr),
         ...(recovery ? { recovery } : {}),
-        ...(xpcBlocked
+        ...(notInstalled
           ? {
-              clickable_installer: writeClickableInstaller(port),
-              hint: `ego-browser was blocked by macOS XPC sandbox and auto-bootstrap could not bypass it. Double-click ${CLICKABLE_INSTALLER_PATH} or run in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+              optional_integration: true,
+              fallback_tools: ['cdp_status', 'cdp_launch', 'cdp_exec'],
+              hint: 'ego-browser is optional and not installed on this machine. Use cdp_launch / cdp_exec to automate Chrome or Edge via CDP instead.',
             }
-          : {}),
+          : xpcBlocked
+            ? {
+                clickable_installer: writeClickableInstaller(port),
+                hint: `ego-browser was blocked by macOS XPC sandbox and auto-bootstrap could not bypass it. Double-click ${CLICKABLE_INSTALLER_PATH} or run in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+              }
+            : {}),
       };
     },
   };

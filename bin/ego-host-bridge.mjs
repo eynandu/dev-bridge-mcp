@@ -13,6 +13,12 @@ const TOKEN_PATH = path.join(STATE_DIR, 'ego-bridge.token');
 
 export const HOST_BRIDGE_ALLOWED_CMDS = ['ego-browser', 'lark-cli', 'cua-driver', 'gh', 'colab'];
 const ALLOWED_CMD_SET = new Set(HOST_BRIDGE_ALLOWED_CMDS);
+const ALLOWED_CDP_BROWSER_BINS = new Set([
+  'google chrome', 'microsoft edge', 'brave browser', 'chromium',
+  'chrome.exe', 'msedge.exe', 'brave.exe',
+  'google-chrome', 'google-chrome-stable', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable', 'brave-browser', 'brave',
+]);
+const cdpChildren = new Map();
 
 function ensureToken() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -169,6 +175,51 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1', on
           cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
         });
         send(200, result);
+      } catch (err) {
+        send(400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/launch-cdp') {
+      try {
+        const body = await readJsonBody(req);
+        const executable = typeof body.executable === 'string' ? body.executable.trim() : '';
+        const base = path.basename(executable).toLowerCase();
+        if (!executable || !ALLOWED_CDP_BROWSER_BINS.has(base) || !fs.existsSync(executable)) {
+          send(400, { ok: false, error: `Unsupported or missing browser executable: ${executable}` });
+          return;
+        }
+        const args = Array.isArray(body.args) ? body.args.map(String) : [];
+        const cdpPort = Number(body.cdpPort) || 9222;
+        const child = spawnCrossPlatform(executable, args, {
+          detached: true,
+          stdio: 'ignore',
+          env: buildEnhancedEnv(),
+          windowsHide: Boolean(body.headless),
+        });
+        child.unref();
+        cdpChildren.set(cdpPort, { pid: child.pid, executable });
+        send(200, { ok: true, pid: child.pid, cdpPort });
+      } catch (err) {
+        send(400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/stop-cdp') {
+      try {
+        const body = await readJsonBody(req);
+        const cdpPort = Number(body.cdpPort) || 9222;
+        const tracked = cdpChildren.get(cdpPort);
+        const targetPid = tracked?.pid || Number(body.pid);
+        if (!targetPid) {
+          send(404, { ok: false, error: `No tracked CDP browser on port ${cdpPort}` });
+          return;
+        }
+        await killProcessTree(targetPid);
+        cdpChildren.delete(cdpPort);
+        send(200, { ok: true, stopped: true, pid: targetPid, cdpPort });
       } catch (err) {
         send(400, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }

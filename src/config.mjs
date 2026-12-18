@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills', 'ego'];
+export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills', 'ego', 'cdp'];
 
 export const DEFAULT_ALLOWED_BINS = [
   'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'tsx',
@@ -220,6 +220,10 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
   const skillsDir = skillsDirs[0];
 
   const egoBridgePort = Number(env.DEV_BRIDGE_EGO_PORT || fileConfig.egoBridgePort || 47891);
+  const cdpPort = Number(env.DEV_BRIDGE_CDP_PORT || fileConfig.cdpPort || 9222);
+  const cdpProfileDir = safeRealpath(
+    env.DEV_BRIDGE_CDP_PROFILE_DIR || fileConfig.cdpProfileDir || path.join(home, '.dev-bridge-mcp', 'chrome-cdp-profile')
+  );
 
   return {
     _argv: argv,
@@ -242,6 +246,8 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     skillsDir,
     skillsDirs,
     egoBridgePort,
+    cdpPort,
+    cdpProfileDir,
     extraPath: splitList(fileConfig.envPathPrefix),
   };
 }

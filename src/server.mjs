@@ -1,6 +1,7 @@
 import readline from 'node:readline';
 import { parseConfig, reloadConfigIfChanged, writeAudit } from './config.mjs';
 import { log } from './proc.mjs';
+import { createCdpModule } from './tools/cdp.mjs';
 import { createDbModule } from './tools/db.mjs';
 import { createDockerModule } from './tools/docker.mjs';
 import { createEgoModule } from './tools/ego.mjs';
@@ -13,7 +14,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.8.0';
+const SERVER_VERSION = '1.9.0';
 
 function sendJson(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -34,6 +35,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
     planner: createPlannerModule,
     skills: createSkillsModule,
     ego: createEgoModule,
+    cdp: createCdpModule,
   };
 
   const tools = [];

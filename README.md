@@ -2,12 +2,12 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、多目录全局 Skills 加载、宿主机桥接（Ego / 飞书 / Colab CLI）与长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.8.0）。
+面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills 加载与长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.9.0）。
 
-融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **本地免弹窗工程桥接** + **多目录全局 Skills 加载** + **macOS 宿主机自愈桥接**：
-- **零外部依赖**：无需 `npm install`，直接由 Node.js 18+ 启动。
+融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **内置 Chrome/Edge CDP 引擎** + **本地免弹窗工程桥接** + **多目录全局 Skills 加载**：
+- **零外部依赖**：无需 `npm install`，只要有 Node.js 18+ 即可直接启动；`ego-browser` / `lark-cli` / `cua-driver` / `colab` 均为**可选集成**，未安装不影响任何核心功能。
 - **跨平台原生支持**：原生适配 **macOS（Apple Silicon / Intel）**、**Windows 11** 与 **Linux**（自动处理 `PATH` 分隔符、Windows `.cmd`/`.exe` 启动、`netstat`/`lsof` 端口检测、`taskkill` 进程树清理与盘符大小写归一化）。
-- **全量免弹窗标注**：10 大模块共 **40 个工具**均显式声明 `destructiveHint: false`。
+- **全量免弹窗标注**：11 大模块共 **43 个工具**均显式声明 `destructiveHint: false`。
 - **多项目零干扰隔离**：长程规划按项目绝对路径哈希分目录存储（`~/.dev-bridge-mcp/plans/<folder>-<hash>/`），不污染业务 Git。
 - **配置热加载**：修改 `~/.dev-bridge-mcp/config.json` 后**自动生效，无需重启客户端**。
 - **五道安全护栏**：`shell: false` 无命令拼接、防软链目录逃逸、保护分支防强推与高危命令/写 SQL 拦截、凭证隔离注入与输出脱敏、全量 `audit.jsonl` 审计日志。
@@ -98,23 +98,28 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 | CLI 参数 | 对应环境变量 | 说明与默认值 |
 | --- | --- | --- |
 | `--roots <dir1,dir2>` | `DEV_BRIDGE_ROOTS` | 授权操作的工作区根目录（逗号分隔），其下所有项目自动生效 |
-| `--modules <list>` | `DEV_BRIDGE_MODULES` | 按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills,ego` |
+| `--modules <list>` | `DEV_BRIDGE_MODULES` | 按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills,ego,cdp` |
 | `--skills-dirs <d1,d2>` | `DEV_BRIDGE_SKILLS_DIRS` | 多目录全局 Skills（按优先级去重），默认 `~/.agents/skills,~/.codex/skills,~/.claude/skills,~/.gemini/skills,~/.grok/skills`（兼容 `--skills-dir`） |
 | `--config <path>` | `DEV_BRIDGE_CONFIG` | 热加载配置文件路径，默认 `~/.dev-bridge-mcp/config.json`（参考 `config.example.json`） |
 | `--ssh-hosts <h1,h2>` | `DEV_BRIDGE_SSH_HOSTS` | 可选 SSH Host 白名单 |
 | `--allow-bins <b1,b2>` | `DEV_BRIDGE_ALLOW_BINS` | 向 `cmd_exec` 额外追加允许的可执行文件名 |
 | `--audit-log <path>` | `DEV_BRIDGE_AUDIT_LOG` | 审计日志路径，默认 `~/.dev-bridge-mcp/audit.jsonl` |
 | — | `DEV_BRIDGE_PLANS_DIR` | 长程规划持久化目录，默认 `~/.dev-bridge-mcp/plans` |
+| — | `DEV_BRIDGE_CDP_PORT` | Chrome/Edge CDP 调试端口，默认 `9222` |
+| — | `DEV_BRIDGE_CDP_PROFILE_DIR` | Chrome/Edge CDP 独立持久化 Profile 目录，默认 `~/.dev-bridge-mcp/chrome-cdp-profile` |
 | — | `DEV_BRIDGE_EGO_PORT` | macOS 宿主机桥接监听端口，默认 `47891` |
-| — | `DEV_BRIDGE_EGO_AUTO_BOOTSTRAP` | 设为 `0` 可关闭启动时后台自动自举 |
+| — | `DEV_BRIDGE_EGO_AUTO_BOOTSTRAP` | 设为 `0` 可关闭启动时后台自动自举（默认仅在检测到已装可选 CLI 时才自举） |
 
 ---
 
-## 内置工具清单（10 大模块 · 40 个）
+## 内置工具清单（11 大模块 · 43 个）
+
+> **核心内置模块**（`cdp`、`skills`、`planner`、`git`、`runner`、`process`、`ssh`、`http`、`db`、`docker`）仅需 Node.js 18+ 即可开箱使用；**可选生态集成**（`ego-browser`、`lark-cli`、`cua-driver`、`colab`）按需安装，未装不影响核心功能。
 
 | 模块 | 工具数 | 工具列表与核心用途 |
 | --- | --- | --- |
-| `ego` | 3 | `ego_status`、`ego_setup`、`ego_exec`：复用真实登录态控制 `ego-browser`，macOS 支持宿主机桥接自愈重启与 `p1` 新标签页透明补丁 |
+| `cdp` | 3 | `cdp_status`、`cdp_launch`、`cdp_exec`：**独立零依赖 Chrome/Edge CDP 模块**——自动探测或拉起带独立 Profile 的 Chrome/Edge/Brave/Chromium（兼容 Chrome 136+），支持标签页、`goto`、`eval`、`text`、`snapshot`、`click`、`fill`、`screenshot` 及原始 CDP 调用，同时暴露 `ws_endpoint` 供 `chrome-devtools-mcp` 复用 |
+| `ego` | 3 | `ego_status`、`ego_setup`、`ego_exec`（可选）：复用真实登录态控制 `ego-browser`；未安装时自动指引使用内置 `cdp_*` 工具 |
 | `skills` | 3 | `skills_list`、`skills_read`、`skills_read_resource`：按优先级合并扫描 5 大全局 Skills 目录（`~/.agents/skills` 优先），拦截路径穿越与软链逃逸 |
 | `planner` | 6 | `plan_workflow_guide`、`plan_create`、`plan_add_tasks`、`plan_next_ready`、`plan_update_task`、`plan_checkpoint`：Superpowers × Beads DAG 任务图、验收证据门禁与跨项目隔离 |
 | `git` | 7 | `git_status_summary`、`git_commit`、`git_push`（保护分支防强推）、`git_pull`、`git_clone`、`git_branch_op`、`git_pr_create` |

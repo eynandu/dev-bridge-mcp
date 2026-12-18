@@ -399,6 +399,17 @@ export function createRunnerModule(config) {
       });
 
       const keychainBlocked = /keychain Get failed|keychain not initialized|NoKeyringError|keyring/i.test(res.stderr);
+      const OPTIONAL_CLI_HINTS = {
+        'lark-cli': 'lark-cli is an optional Feishu/Lark CLI integration and is not installed on this machine.',
+        'cua-driver': 'cua-driver is an optional desktop UI automation CLI and is not installed on this machine.',
+        colab: 'colab (google-colab-cli) is an optional Google Colab CLI integration (Linux/macOS or WSL2) and is not installed on this machine.',
+        'ego-browser': 'ego-browser is optional and not installed. Use built-in cdp_launch / cdp_exec for Chrome/Edge CDP automation instead.',
+      };
+      const notInstalledOptional =
+        res.code !== 0 &&
+        OPTIONAL_CLI_HINTS[bin] &&
+        /ENOENT|not found|not recognized/i.test(res.stderr);
+
       return {
         ok: res.code === 0,
         command: [bin, ...argList].join(' '),
@@ -407,11 +418,16 @@ export function createRunnerModule(config) {
         timedOut: res.timedOut,
         stdout: res.stdout,
         stderr: res.stderr,
-        ...(keychainBlocked
+        ...(notInstalledOptional
           ? {
-              hint: `${bin} cannot access macOS Keychain inside sandbox. Refresh the host bridge once in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+              optional_integration: true,
+              hint: OPTIONAL_CLI_HINTS[bin],
             }
-          : {}),
+          : keychainBlocked
+            ? {
+                hint: `${bin} cannot access macOS Keychain inside sandbox. Refresh the host bridge once in Terminal: ${process.execPath} ${INSTALL_SCRIPT}`,
+              }
+            : {}),
       };
     },
   };

@@ -9,6 +9,8 @@
     "~/.gemini/skills",
     "~/.grok/skills"
   ],
+  "cdpPort": 9222,
+  "cdpProfileDir": "~/.dev-bridge-mcp/chrome-cdp-profile",
   "envPathPrefix": [],
   "git": {
     "protectedBranches": ["main", "master", "production", "release"]
