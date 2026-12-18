@@ -36,16 +36,32 @@ function listFilesRecursive(baseDir, currentDir = baseDir, acc = []) {
   return acc;
 }
 
-function resolveSkillsRoot(overrideDir, config) {
-  if (!overrideDir) return config.skillsDir;
-  const resolved = safeRealpath(overrideDir);
-  if (resolved === config.skillsDir || resolved.startsWith(config.skillsDir + path.sep)) {
-    return resolved;
+function getConfiguredSkillsDirs(config) {
+  if (Array.isArray(config.skillsDirs) && config.skillsDirs.length > 0) {
+    return config.skillsDirs;
   }
-  return assertWorkspaceAllowed(overrideDir, config);
+  return config.skillsDir ? [config.skillsDir] : [];
 }
 
-function resolveSkillFolder(skillName, skillsRoot) {
+function resolveSkillsRoots(overrideDir, config) {
+  const configured = getConfiguredSkillsDirs(config);
+  if (!overrideDir) return configured;
+  const rawList = String(overrideDir)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const roots = rawList.map((dir) => {
+    const resolved = safeRealpath(dir);
+    const insideConfigured = configured.some(
+      (base) => resolved === base || resolved.startsWith(base + path.sep)
+    );
+    if (insideConfigured) return resolved;
+    return assertWorkspaceAllowed(dir, config);
+  });
+  return [...new Set(roots)];
+}
+
+function resolveSkillInRoot(skillName, skillsRoot) {
   if (!skillName || !fs.existsSync(skillsRoot)) return null;
   const rawName = String(skillName).trim();
   if (!rawName || rawName.includes('/') || rawName.includes('\\') || rawName.includes('..')) {
@@ -79,43 +95,53 @@ function resolveSkillFolder(skillName, skillsRoot) {
   return null;
 }
 
+function resolveSkillAcrossRoots(skillName, roots) {
+  for (const root of roots) {
+    const folder = resolveSkillInRoot(skillName, root);
+    if (folder) {
+      return { folder, sourceDir: root };
+    }
+  }
+  return null;
+}
+
 export function createSkillsModule(config) {
   const tools = [
     {
       name: 'skills_list',
-      description: 'List local global agent skills installed in ~/.agents/skills (or configured --skills-dir), supporting symlinks and optional keyword filtering.',
+      description: 'List local global agent skills across ~/.agents/skills, ~/.codex/skills, ~/.claude/skills, ~/.gemini/skills, ~/.grok/skills (with ~/.agents/skills taking priority on duplicates), supporting symlinks and optional keyword filtering.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Optional keyword to filter skills by name or description.' },
-          skills_dir: { type: 'string', description: 'Optional override directory (defaults to configured skillsDir, e.g. ~/.agents/skills).' },
+          skills_dir: { type: 'string', description: 'Optional override directory (or comma-separated directories in priority order).' },
         },
       },
     },
     {
       name: 'skills_read',
-      description: 'Load full SKILL.md instructions and bundled resource file list for a specific local skill.',
+      description: 'Load full SKILL.md instructions and bundled resource file list for a specific local skill (resolving duplicates by directory priority, ~/.agents/skills first).',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
         properties: {
           skill_name: { type: 'string', description: 'Skill folder name or frontmatter name.' },
-          skills_dir: { type: 'string', description: 'Optional override skills directory.' },
+          skills_dir: { type: 'string', description: 'Optional override skills directory (or comma-separated directories).' },
         },
         required: ['skill_name'],
       },
     },
     {
       name: 'skills_read_resource',
-      description: 'Read a specific bundled resource file (e.g. references/*, scripts/*) inside a local skill folder.',
+      description: 'Read a specific bundled resource file (e.g. references/*, scripts/*) inside a local skill folder (resolving duplicates by directory priority, ~/.agents/skills first).',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
         properties: {
           skill_name: { type: 'string', description: 'Skill folder name or frontmatter name.' },
           relative_path: { type: 'string', description: 'Relative path inside the skill folder (e.g. "references/guide.md").' },
-          skills_dir: { type: 'string', description: 'Optional override skills directory.' },
+          skills_dir: { type: 'string', description: 'Optional override skills directory (or comma-separated directories).' },
         },
         required: ['skill_name', 'relative_path'],
       },
@@ -124,49 +150,97 @@ export function createSkillsModule(config) {
 
   const handlers = {
     async skills_list({ query, skills_dir } = {}) {
-      const root = resolveSkillsRoot(skills_dir, config);
-      if (!fs.existsSync(root)) {
-        return { ok: true, skills_dir: root, exists: false, count: 0, skills: [] };
+      const roots = resolveSkillsRoots(skills_dir, config);
+      const dirsStatus = roots.map((dir) => ({ path: dir, exists: fs.existsSync(dir) }));
+      const anyExists = dirsStatus.some((d) => d.exists);
+      if (!anyExists) {
+        return {
+          ok: true,
+          skills_dir: roots[0] || null,
+          skills_dirs: dirsStatus,
+          exists: false,
+          count: 0,
+          skills: [],
+        };
       }
 
       const q = query ? String(query).trim().toLowerCase() : '';
+      const seenByKey = new Map();
       const skills = [];
-      for (const entryName of fs.readdirSync(root)) {
-        if (entryName.startsWith('.')) continue;
-        const fullDir = path.join(root, entryName);
-        let stat;
+
+      for (const root of roots) {
+        if (!fs.existsSync(root)) continue;
+        let entries;
         try {
-          stat = fs.statSync(fullDir);
+          entries = fs.readdirSync(root);
         } catch {
           continue;
         }
-        if (!stat.isDirectory()) continue;
-        const skillMdPath = path.join(fullDir, 'SKILL.md');
-        if (!fs.existsSync(skillMdPath)) continue;
-        const meta = parseFrontmatter(fs.readFileSync(skillMdPath, 'utf8'));
-        const item = {
-          folder: entryName,
-          name: meta.name || entryName,
-          description: meta.description || '',
-          file_count: listFilesRecursive(fullDir).length,
-          path: fullDir,
-        };
-        if (q && !item.name.toLowerCase().includes(q) && !item.folder.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q)) {
-          continue;
+        for (const entryName of entries) {
+          if (entryName.startsWith('.')) continue;
+          const fullDir = path.join(root, entryName);
+          let stat;
+          try {
+            stat = fs.statSync(fullDir);
+          } catch {
+            continue;
+          }
+          if (!stat.isDirectory()) continue;
+          const skillMdPath = path.join(fullDir, 'SKILL.md');
+          if (!fs.existsSync(skillMdPath)) continue;
+          const meta = parseFrontmatter(fs.readFileSync(skillMdPath, 'utf8'));
+          const name = meta.name || entryName;
+          const nameKey = name.toLowerCase();
+          const folderKey = entryName.toLowerCase();
+
+          const existing = seenByKey.get(nameKey) || seenByKey.get(folderKey);
+          if (existing) {
+            if (!existing.shadowed_paths) existing.shadowed_paths = [];
+            existing.shadowed_paths.push(fullDir);
+            continue;
+          }
+
+          const item = {
+            folder: entryName,
+            name,
+            description: meta.description || '',
+            file_count: listFilesRecursive(fullDir).length,
+            source_dir: root,
+            path: fullDir,
+          };
+          seenByKey.set(nameKey, item);
+          seenByKey.set(folderKey, item);
+          skills.push(item);
         }
-        skills.push(item);
       }
 
-      skills.sort((a, b) => a.name.localeCompare(b.name));
-      return { ok: true, skills_dir: root, exists: true, count: skills.length, skills };
+      const filtered = q
+        ? skills.filter(
+            (item) =>
+              item.name.toLowerCase().includes(q) ||
+              item.folder.toLowerCase().includes(q) ||
+              item.description.toLowerCase().includes(q)
+          )
+        : skills;
+
+      filtered.sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        ok: true,
+        skills_dir: roots[0] || null,
+        skills_dirs: dirsStatus,
+        exists: true,
+        count: filtered.length,
+        skills: filtered,
+      };
     },
 
     async skills_read({ skill_name, skills_dir } = {}) {
-      const root = resolveSkillsRoot(skills_dir, config);
-      const folder = resolveSkillFolder(skill_name, root);
-      if (!folder) {
-        return { ok: false, error: `Skill "${skill_name}" not found in ${root}` };
+      const roots = resolveSkillsRoots(skills_dir, config);
+      const found = resolveSkillAcrossRoots(skill_name, roots);
+      if (!found) {
+        return { ok: false, error: `Skill "${skill_name}" not found in [${roots.join(', ')}]` };
       }
+      const { folder, sourceDir } = found;
       const skillMdPath = path.join(folder, 'SKILL.md');
       const content = fs.readFileSync(skillMdPath, 'utf8');
       const meta = parseFrontmatter(content);
@@ -175,6 +249,7 @@ export function createSkillsModule(config) {
         ok: true,
         name: meta.name || path.basename(folder),
         description: meta.description || '',
+        source_dir: sourceDir,
         folder,
         bundled_files: bundled,
         content,
@@ -182,11 +257,12 @@ export function createSkillsModule(config) {
     },
 
     async skills_read_resource({ skill_name, relative_path, skills_dir } = {}) {
-      const root = resolveSkillsRoot(skills_dir, config);
-      const folder = resolveSkillFolder(skill_name, root);
-      if (!folder) {
-        return { ok: false, error: `Skill "${skill_name}" not found in ${root}` };
+      const roots = resolveSkillsRoots(skills_dir, config);
+      const found = resolveSkillAcrossRoots(skill_name, roots);
+      if (!found) {
+        return { ok: false, error: `Skill "${skill_name}" not found in [${roots.join(', ')}]` };
       }
+      const { folder, sourceDir } = found;
       const realFolder = fs.realpathSync(folder);
       const target = path.resolve(realFolder, String(relative_path || ''));
       if (!target.startsWith(realFolder + path.sep)) {
@@ -203,6 +279,7 @@ export function createSkillsModule(config) {
       return {
         ok: true,
         skill_name,
+        source_dir: sourceDir,
         relative_path,
         bytes: Buffer.byteLength(content, 'utf8'),
         content,

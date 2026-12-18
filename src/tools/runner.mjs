@@ -164,6 +164,10 @@ export function createRunnerModule(config) {
         audit_log_path: config.auditLogPath,
         skills_dir: config.skillsDir,
         skills_dir_exists: fs.existsSync(config.skillsDir),
+        skills_dirs: (config.skillsDirs || [config.skillsDir]).map((dir) => ({
+          path: dir,
+          exists: fs.existsSync(dir),
+        })),
         allowed_roots: config.allowedRoots,
         enabled_modules: config.enabledModules,
         ssh_host_allowlist: config.sshHostAllowlist,

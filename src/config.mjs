@@ -15,6 +15,14 @@ export const DEFAULT_ALLOWED_BINS = [
 
 export const DEFAULT_PROTECTED_BRANCHES = ['main', 'master', 'production', 'prod', 'release'];
 
+export const DEFAULT_SKILLS_DIRS = [
+  '~/.agents/skills',
+  '~/.codex/skills',
+  '~/.claude/skills',
+  '~/.gemini/skills',
+  '~/.grok/skills',
+];
+
 const REDACT_PATTERNS = [
   /(Bearer\s+)[A-Za-z0-9._~+/-]{12,}/gi,
   /(Authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)[^\s"',}]+/gi,
@@ -109,10 +117,14 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
       cliAuditLog = argv[++i];
     } else if (arg.startsWith('--audit-log=')) {
       cliAuditLog = arg.slice('--audit-log='.length);
-    } else if (arg === '--skills-dir') {
-      cliSkillsDir = argv[++i];
+    } else if (arg === '--skills-dir' || arg === '--skills-dirs') {
+      cliSkillsDir = cliSkillsDir ? `${cliSkillsDir},${argv[++i]}` : argv[++i];
     } else if (arg.startsWith('--skills-dir=')) {
-      cliSkillsDir = arg.slice('--skills-dir='.length);
+      const v = arg.slice('--skills-dir='.length);
+      cliSkillsDir = cliSkillsDir ? `${cliSkillsDir},${v}` : v;
+    } else if (arg.startsWith('--skills-dirs=')) {
+      const v = arg.slice('--skills-dirs='.length);
+      cliSkillsDir = cliSkillsDir ? `${cliSkillsDir},${v}` : v;
     }
   }
 
@@ -188,9 +200,25 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     env.DEV_BRIDGE_PLANS_DIR || fileConfig.plansDir || path.join(home, '.dev-bridge-mcp', 'plans')
   );
 
-  const skillsDir = safeRealpath(
-    cliSkillsDir || env.DEV_BRIDGE_SKILLS_DIR || fileConfig.skillsDir || path.join(home, '.agents', 'skills')
-  );
+  const cliSkillsList = splitList(cliSkillsDir);
+  const envSkillsList = [
+    ...splitList(env.DEV_BRIDGE_SKILLS_DIRS),
+    ...splitList(env.DEV_BRIDGE_SKILLS_DIR),
+  ];
+  const fileSkillsList = [
+    ...splitList(fileConfig.skillsDirs),
+    ...splitList(fileConfig.skillsDir),
+  ];
+  const rawSkillsDirs =
+    cliSkillsList.length > 0
+      ? cliSkillsList
+      : envSkillsList.length > 0
+        ? envSkillsList
+        : fileSkillsList.length > 0
+          ? fileSkillsList
+          : DEFAULT_SKILLS_DIRS;
+  const skillsDirs = [...new Set(rawSkillsDirs.map(safeRealpath))];
+  const skillsDir = skillsDirs[0];
 
   const egoBridgePort = Number(env.DEV_BRIDGE_EGO_PORT || fileConfig.egoBridgePort || 47891);
 
@@ -213,6 +241,7 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     auditLogPath,
     plansDir,
     skillsDir,
+    skillsDirs,
     egoBridgePort,
     extraPath: splitList(fileConfig.envPathPrefix),
   };

@@ -60,7 +60,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.6.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.7.0');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 40);
   for (const tool of tools) {
@@ -287,35 +287,78 @@ test('Process module: start, read logs, and stop a managed background process', 
   assert.equal(stopped.status, 'exited');
 });
 
-test('Skills module: list, filter, read SKILL.md, read bundled resource, and block traversal', async (t) => {
+test('Skills module: multi-dir priority (~/.agents/skills first), dedup, read SKILL.md, resource, and block traversal', async (t) => {
+  const defaultCfg = parseConfig([], {});
+  assert.equal(defaultCfg.skillsDirs.length, 5);
+  assert.match(defaultCfg.skillsDirs[0], /\.agents\/skills$/);
+  assert.match(defaultCfg.skillsDirs[1], /\.codex\/skills$/);
+  assert.match(defaultCfg.skillsDirs[2], /\.claude\/skills$/);
+  assert.match(defaultCfg.skillsDirs[3], /\.gemini\/skills$/);
+  assert.match(defaultCfg.skillsDirs[4], /\.grok\/skills$/);
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-skills-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const skillsDir = path.join(tmp, 'skills');
-  const demoSkill = path.join(skillsDir, 'demo-skill');
-  fs.mkdirSync(path.join(demoSkill, 'references'), { recursive: true });
+  const agentsDir = path.join(tmp, 'agents-skills');
+  const codexDir = path.join(tmp, 'codex-skills');
+  const claudeDir = path.join(tmp, 'claude-skills');
+
+  const demoPrimary = path.join(agentsDir, 'demo-skill');
+  fs.mkdirSync(path.join(demoPrimary, 'references'), { recursive: true });
   fs.writeFileSync(
-    path.join(demoSkill, 'SKILL.md'),
-    '---\nname: demo-skill\ndescription: "Demo skill for testing"\n---\n# Demo\nRun check.'
+    path.join(demoPrimary, 'SKILL.md'),
+    '---\nname: demo-skill\ndescription: "Primary agents skill"\n---\n# Demo Primary\nRun check.'
   );
-  fs.writeFileSync(path.join(demoSkill, 'references', 'guide.md'), 'hello resource');
+  fs.writeFileSync(path.join(demoPrimary, 'references', 'guide.md'), 'primary resource');
+
+  // Duplicate demo-skill in lower-priority codex dir + unique codex-only skill
+  const demoShadow = path.join(codexDir, 'demo-skill');
+  fs.mkdirSync(demoShadow, { recursive: true });
+  fs.writeFileSync(
+    path.join(demoShadow, 'SKILL.md'),
+    '---\nname: demo-skill\ndescription: "Shadowed codex skill"\n---\n# Demo Shadow'
+  );
+  const codexOnly = path.join(codexDir, 'codex-only');
+  fs.mkdirSync(codexOnly, { recursive: true });
+  fs.writeFileSync(
+    path.join(codexOnly, 'SKILL.md'),
+    '---\nname: codex-only\ndescription: "Unique codex skill"\n---\n# Codex Only'
+  );
+  // Unique claude-only skill
+  const claudeOnly = path.join(claudeDir, 'claude-only');
+  fs.mkdirSync(claudeOnly, { recursive: true });
+  fs.writeFileSync(
+    path.join(claudeOnly, 'SKILL.md'),
+    '---\nname: claude-only\ndescription: "Unique claude skill"\n---\n# Claude Only'
+  );
   fs.writeFileSync(path.join(tmp, 'outside.txt'), 'secret');
 
-  const config = parseConfig(['--roots', tmp, '--skills-dir', skillsDir], {});
+  const config = parseConfig(['--roots', tmp, '--skills-dirs', `${agentsDir},${codexDir},${claudeDir}`], {});
   const skills = createSkillsModule(config);
 
-  const listed = await skills.handlers.skills_list({ query: 'demo' });
-  assert.equal(listed.ok, true);
-  assert.equal(listed.count, 1);
-  assert.equal(listed.skills[0].name, 'demo-skill');
+  const allListed = await skills.handlers.skills_list({});
+  assert.equal(allListed.ok, true);
+  assert.equal(allListed.count, 3);
+  assert.equal(allListed.skills_dirs.length, 3);
+  const demoItem = allListed.skills.find((s) => s.name === 'demo-skill');
+  assert.equal(demoItem.description, 'Primary agents skill');
+  assert.equal(demoItem.shadowed_paths.length, 1);
 
-  const read = await skills.handlers.skills_read({ skill_name: 'demo-skill' });
-  assert.equal(read.ok, true);
-  assert.match(read.content, /Run check/);
-  assert.deepEqual(read.bundled_files, ['references/guide.md']);
+  const readPrimary = await skills.handlers.skills_read({ skill_name: 'demo-skill' });
+  assert.equal(readPrimary.ok, true);
+  assert.match(readPrimary.content, /Demo Primary/);
+  assert.deepEqual(readPrimary.bundled_files, ['references/guide.md']);
+
+  const readCodex = await skills.handlers.skills_read({ skill_name: 'codex-only' });
+  assert.equal(readCodex.ok, true);
+  assert.match(readCodex.content, /Codex Only/);
+
+  const readClaude = await skills.handlers.skills_read({ skill_name: 'claude-only' });
+  assert.equal(readClaude.ok, true);
+  assert.match(readClaude.content, /Claude Only/);
 
   const res = await skills.handlers.skills_read_resource({ skill_name: 'demo-skill', relative_path: 'references/guide.md' });
   assert.equal(res.ok, true);
-  assert.equal(res.content, 'hello resource');
+  assert.equal(res.content, 'primary resource');
 
   const blocked = await skills.handlers.skills_read_resource({ skill_name: 'demo-skill', relative_path: '../../outside.txt' });
   assert.equal(blocked.ok, false);

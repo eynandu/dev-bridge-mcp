@@ -4,6 +4,13 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-17
+
+### Added & Improved
+- **多目录全局 Skills 自动发现与优先级去重**：默认按优先级依次扫描并合并 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`、`~/.gemini/skills`、`~/.grok/skills` 五大目录；同名技能自动以 **`~/.agents/skills` 优先**（并在 `skills_list` 中标注 `source_dir` 与被覆盖的 `shadowed_paths`）。
+- 支持通过 `--skills-dirs` / `DEV_BRIDGE_SKILLS_DIRS` / `config.json` 的 `skillsDirs` 自定义多目录顺序（完全兼容原有 `--skills-dir`）。
+- `env_doctor` 新增 `skills_dirs` 数组，展示全部 5 个技能目录的解析路径与存在状态。
+
 ## [1.6.0] - 2026-12-17
 
 ### Added & Improved

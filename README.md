@@ -1,6 +1,6 @@
 # dev-bridge-mcp
 
-面向多项目日常研发、运维、全局 Skills 加载、Ego 浏览器与飞书 CLI 宿主机桥接、长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.6.0）。
+面向多项目日常研发、运维、多目录全局 Skills 加载、Ego 浏览器与飞书 CLI 宿主机桥接、长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.7.0）。
 
 融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **本地免授权工程桥接** + **全局 Skills 只读加载** + **Ego 自举与自愈桥接**：
 - **零外部依赖**：无需 `npm install`，直接由 Node 18+ 启动。
@@ -117,7 +117,7 @@ MCP 启动及每次调用 `ego_exec` 时会自动检测宿主机 `ego-host-bridg
 | --- | --- | --- |
 | `--roots <dir1,dir2>` | `DEV_BRIDGE_ROOTS` | 授权操作的工作区根目录（逗号分隔），其下所有新旧项目自动生效 |
 | `--modules <list>` | `DEV_BRIDGE_MODULES` | 按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills,ego` |
-| `--skills-dir <path>` | `DEV_BRIDGE_SKILLS_DIR` | 全局 Skills 目录，默认 `~/.agents/skills` |
+| `--skills-dirs <d1,d2>` | `DEV_BRIDGE_SKILLS_DIRS` | 多目录全局 Skills（按优先级去重），默认 `~/.agents/skills,~/.codex/skills,~/.claude/skills,~/.gemini/skills,~/.grok/skills`（兼容 `--skills-dir`） |
 | `--config <path>` | `DEV_BRIDGE_CONFIG` | 配置文件路径，默认 `~/.dev-bridge-mcp/config.json`（参考 `config.example.json`，支持热加载） |
 | `--ssh-hosts <h1,h2>` | `DEV_BRIDGE_SSH_HOSTS` | 可选 SSH Host 白名单 |
 | `--allow-bins <b1,b2>` | `DEV_BRIDGE_ALLOW_BINS` | 向 `cmd_exec` 额外追加允许的可执行文件名（默认已含 `node`/`git`/`gh`/`docker`/`ego-browser` 等） |
@@ -136,7 +136,7 @@ MCP 启动及每次调用 `ego_exec` 时会自动检测宿主机 `ego-host-bridg
 - `ego_exec`：执行 `ego-browser` 命令或多行 Playwright `nodejs` 脚本（支持 `script` 通过 stdin 传入；服务暂停或异常时自动重启并重试，失败时回退直连 CLI）。
 
 ### 2. 全局 Skills 只读加载（`skills` · 3 个，默认全部只读免弹窗）
-- `skills_list`：列出 `~/.agents/skills`（或 `--skills-dir`）中已安装的全局技能，支持软链与 `query` 关键词过滤。
+- `skills_list`：按优先级自动合并列出 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`、`~/.gemini/skills`、`~/.grok/skills` 中已安装的全局技能（同名优先使用 `~/.agents/skills`），支持软链与 `query` 关键词过滤。
 - `skills_read`：读取指定 skill 的完整 `SKILL.md` 及附属文件清单。
 - `skills_read_resource`：读取 skill 目录内的具体资源文件（`references/*`、`scripts/*` 等），内置路径穿越与软链逃逸拦截。
 
