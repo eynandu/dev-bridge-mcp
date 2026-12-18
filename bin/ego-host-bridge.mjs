@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { buildEnhancedEnv } from '../src/proc.mjs';
+import { pathToFileURL } from 'node:url';
+import { buildEnhancedEnv, killProcessTree, spawnCrossPlatform } from '../src/proc.mjs';
 
 const DEFAULT_PORT = Number(process.env.DEV_BRIDGE_EGO_PORT || 47891);
 const STATE_DIR = path.join(os.homedir(), '.dev-bridge-mcp');
@@ -33,11 +33,11 @@ function ensureToken() {
 function runHostCommand(cmd, args, { stdinText = '', timeoutMs = 120_000, cwd } = {}) {
   return new Promise((resolve) => {
     const start = Date.now();
-    const child = spawn(cmd, args, {
+    const child = spawnCrossPlatform(cmd, args, {
       cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(),
       env: buildEnhancedEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
-      shell: false,
+      windowsHide: true,
     });
 
     let stdout = '';
@@ -47,14 +47,8 @@ function runHostCommand(cmd, args, { stdinText = '', timeoutMs = 120_000, cwd } 
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGTERM');
-      setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
-      }, 3000).unref();
+      killProcessTree(child, false);
+      setTimeout(() => killProcessTree(child, true), 3000).unref();
     }, Math.min(Math.max(Number(timeoutMs) || 120_000, 1000), 600_000));
 
     child.stdout.on('data', (chunk) => {
@@ -194,7 +188,7 @@ export function startEgoHostBridge({ port = DEFAULT_PORT, host = '127.0.0.1', on
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   startEgoHostBridge().catch((err) => {
     process.stderr.write(`[ego-host-bridge] failed to start: ${err.message}\n`);
     process.exit(1);

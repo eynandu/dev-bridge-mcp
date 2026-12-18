@@ -16,11 +16,12 @@ function detectPackageManager(cwd) {
 
 function assertSafeCommand(command, args, config) {
   const baseBin = path.basename(String(command || '').trim());
+  const normalizedBin = process.platform === 'win32' ? baseBin.replace(/\.(exe|cmd|bat)$/i, '') : baseBin;
   if (!baseBin) throw new Error('Missing command name.');
-  if (baseBin === 'sudo' || baseBin === 'su' || baseBin === 'rm' || baseBin === 'dd' || baseBin === 'mkfs') {
+  if (['sudo', 'su', 'rm', 'dd', 'mkfs', 'format', 'del'].includes(normalizedBin.toLowerCase())) {
     throw new Error(`Safety guardrail: executable "${baseBin}" is blocked.`);
   }
-  if (!config.allowedBins.includes(baseBin)) {
+  if (!config.allowedBins.includes(baseBin) && !config.allowedBins.includes(normalizedBin)) {
     throw new Error(
       `Executable "${baseBin}" is not in allowedBins. Pass --allow-bins ${baseBin} or add it to allowBins in ${config.configPath}.`
     );
@@ -81,7 +82,7 @@ export function createRunnerModule(config) {
             description: 'Runner to use. Default "auto" detects from lockfiles / package.json.',
           },
           script: { type: 'string', description: 'Script/target name (e.g. "build", "test:spec", "lint").' },
-          workspace: { type: 'string', description: 'Optional npm/pnpm workspace name (e.g. "@limatrix/server").' },
+          workspace: { type: 'string', description: 'Optional npm/pnpm workspace name (e.g. "@myorg/server").' },
           args: { type: 'array', items: { type: 'string' }, description: 'Extra arguments passed to the script.' },
           env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Optional extra environment variables.' },
           timeout_ms: { type: 'number', description: 'Timeout in ms, default 300000.' },

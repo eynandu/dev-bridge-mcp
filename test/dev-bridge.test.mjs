@@ -60,7 +60,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 40 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.7.1');
+  assert.equal(responses[0].result.serverInfo.version, '1.8.0');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 40);
   for (const tool of tools) {
@@ -286,16 +286,20 @@ test('Process module: start, read logs, and stop a managed background process', 
   const stopped = await proc.handlers.proc_stop({ id: 'demo-srv' });
   assert.equal(stopped.ok, true);
   assert.equal(stopped.status, 'exited');
+
+  const portCheck = await proc.handlers.port_check({ port: 65432 });
+  assert.equal(portCheck.ok, true);
+  assert.equal(typeof portCheck.in_use, 'boolean');
 });
 
 test('Skills module: multi-dir priority (~/.agents/skills first), dedup, read SKILL.md, resource, and block traversal', async (t) => {
   const defaultCfg = parseConfig([], {});
   assert.equal(defaultCfg.skillsDirs.length, 5);
-  assert.match(defaultCfg.skillsDirs[0], /\.agents\/skills$/);
-  assert.match(defaultCfg.skillsDirs[1], /\.codex\/skills$/);
-  assert.match(defaultCfg.skillsDirs[2], /\.claude\/skills$/);
-  assert.match(defaultCfg.skillsDirs[3], /\.gemini\/skills$/);
-  assert.match(defaultCfg.skillsDirs[4], /\.grok\/skills$/);
+  assert.match(defaultCfg.skillsDirs[0], /\.agents[\\/]skills$/);
+  assert.match(defaultCfg.skillsDirs[1], /\.codex[\\/]skills$/);
+  assert.match(defaultCfg.skillsDirs[2], /\.claude[\\/]skills$/);
+  assert.match(defaultCfg.skillsDirs[3], /\.gemini[\\/]skills$/);
+  assert.match(defaultCfg.skillsDirs[4], /\.grok[\\/]skills$/);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-skills-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

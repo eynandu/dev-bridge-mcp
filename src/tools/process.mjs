@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import { assertWorkspaceAllowed, redactSecrets } from '../config.mjs';
-import { buildEnhancedEnv, runProcess } from '../proc.mjs';
+import { buildEnhancedEnv, killProcessTree, runProcess, spawnCrossPlatform } from '../proc.mjs';
 
 const MAX_LOG_LINES = 500;
 
@@ -38,11 +37,7 @@ export function createProcessModule(config) {
   function cleanup() {
     for (const entry of managed.values()) {
       if (entry.status === 'running') {
-        try {
-          entry.child.kill('SIGTERM');
-        } catch {
-          // ignore
-        }
+        killProcessTree(entry.child, false);
       }
     }
   }
@@ -91,7 +86,7 @@ export function createProcessModule(config) {
     },
     {
       name: 'port_check',
-      description: 'Check which local process is listening on a TCP port (macOS/Linux lsof).',
+      description: 'Check which local process is listening on a TCP port (macOS/Linux lsof, Windows netstat).',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
@@ -130,20 +125,21 @@ export function createProcessModule(config) {
   const handlers = {
     async proc_start({ cwd, command, args = [], name, env = {}, wait_ms = 1200 }) {
       const workdir = assertWorkspaceAllowed(cwd, config);
-      const baseBin = path.basename(String(command || '').trim());
-      if (!config.allowedBins.includes(baseBin)) {
+      const rawBin = path.basename(String(command || '').trim());
+      const normalizedBin = process.platform === 'win32' ? rawBin.replace(/\.(exe|cmd|bat)$/i, '') : rawBin;
+      if (!config.allowedBins.includes(rawBin) && !config.allowedBins.includes(normalizedBin)) {
         return {
           ok: false,
-          error: `Executable "${baseBin}" is not in allowedBins. Pass --allow-bins ${baseBin} to enable it.`,
+          error: `Executable "${rawBin}" is not in allowedBins. Pass --allow-bins ${rawBin} to enable it.`,
         };
       }
       const argList = Array.isArray(args) ? args.map(String) : [];
       const id = `proc_${seq++}`;
-      const child = spawn(baseBin, argList, {
+      const child = spawnCrossPlatform(rawBin, argList, {
         cwd: workdir,
         env: buildEnhancedEnv(config.extraPath, env),
         stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,
+        windowsHide: true,
       });
 
       const entry = {
@@ -151,7 +147,7 @@ export function createProcessModule(config) {
         name: name || id,
         pid: child.pid,
         cwd: workdir,
-        command: [baseBin, ...argList].join(' '),
+        command: [rawBin, ...argList].join(' '),
         startedAt: new Date().toISOString(),
         status: 'running',
         exitCode: null,
@@ -222,18 +218,10 @@ export function createProcessModule(config) {
       if (entry.status !== 'running') {
         return { ok: true, id: entry.id, status: entry.status, exitCode: entry.exitCode };
       }
-      try {
-        entry.child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
+      killProcessTree(entry.child, false);
       await new Promise((r) => setTimeout(r, 800));
       if (entry.status === 'running') {
-        try {
-          entry.child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
+        killProcessTree(entry.child, true);
       }
       return { ok: true, id: entry.id, name: entry.name, status: entry.status, exitCode: entry.exitCode };
     },
@@ -242,6 +230,22 @@ export function createProcessModule(config) {
       const p = Number(port);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
         return { ok: false, error: 'Port must be an integer between 1 and 65535.' };
+      }
+      if (process.platform === 'win32') {
+        const res = await runProcess('netstat', ['-ano', '-p', 'TCP'], {
+          timeoutMs: 5000,
+          extraPath: config.extraPath,
+        });
+        const lines = (res.stdout || '')
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.includes(`:${p}`) && /LISTENING/i.test(l));
+        return {
+          ok: true,
+          port: p,
+          in_use: lines.length > 0,
+          listeners: lines.join('\n'),
+        };
       }
       const res = await runProcess('lsof', ['-nP', `-iTCP:${p}`, '-sTCP:LISTEN'], {
         timeoutMs: 5000,

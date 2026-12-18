@@ -1,31 +1,34 @@
 {
   "allowedRoots": [
-    "/Users/wuji/Smssy/Code"
+    "~/Code"
   ],
-  "skillsDir": "~/.agents/skills",
-  "envPathPrefix": [
-    "/opt/homebrew/bin",
-    "/usr/local/bin"
+  "skillsDirs": [
+    "~/.agents/skills",
+    "~/.codex/skills",
+    "~/.claude/skills",
+    "~/.gemini/skills",
+    "~/.grok/skills"
   ],
+  "envPathPrefix": [],
   "git": {
     "protectedBranches": ["main", "master", "production", "release"]
   },
   "allowBins": [],
   "services": {
-    "example-gitea": {
+    "example-git-api": {
       "baseUrl": "https://git.example.com/api/v1",
       "auth": {
         "type": "bearer",
         "header": "Authorization",
         "prefix": "token ",
-        "valueFrom": "keychain:limatrix-gitea-token"
+        "valueFrom": "env:GIT_API_TOKEN"
       }
     },
     "example-webhook": {
-      "baseUrl": "https://open.feishu.cn/open-apis",
+      "baseUrl": "https://api.example.com/v1",
       "auth": {
         "type": "bearer",
-        "valueFrom": "env:FEISHU_BOT_TOKEN"
+        "valueFrom": "env:SERVICE_API_TOKEN"
       }
     }
   }

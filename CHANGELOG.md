@@ -4,6 +4,16 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-18
+
+### Added & Improved
+- **全面兼容 Windows 11 + macOS + Linux**：
+  - `src/proc.mjs`：使用 `path.delimiter` 跨平台拼接 `PATH`，自动探测 Windows 常用研发目录（Node/npm/Git/Cargo/Go/Bun/Scoop），新增 `spawnCrossPlatform` 安全解析 Windows `.exe`/`.cmd`/`.bat` 并保持 `shell: false`，新增 `killProcessTree`（Windows 走 `taskkill /T /F` 回收整棵进程树）。
+  - `src/tools/process.mjs`：`port_check` 新增 Windows `netstat -ano -p TCP` 分支；`proc_start` / `proc_stop` 全面跨平台化。
+  - `src/config.mjs`：`isWithinRoots` 在 Windows 下自动进行盘符与路径大小写归一化；移除个人硬编码路径。
+  - `bin/ego-host-bridge.mjs`：修复 Windows 下 `pathToFileURL` 主入口判断并复用 `spawnCrossPlatform`。
+- **开源发布准备**：新增 MIT `LICENSE`，清理 `README.md`、`config.example.json`、`src/ego-service.mjs`（通用化为 `io.dev-bridge-mcp.host-bridge` 并兼容旧标签平滑迁移）中的全部个人路径与标识，补充 Windows 11 配置教程。
+
 ## [1.7.1] - 2026-12-17
 
 ### Added & Improved

@@ -136,13 +136,12 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
   const envRoots = splitList(env.DEV_BRIDGE_ROOTS);
   const fileRoots = splitList(fileConfig.allowedRoots);
 
+  const tmpRoots = process.platform === 'win32' ? [os.tmpdir()] : [os.tmpdir(), '/tmp'];
   const fallbackRoots = [
     process.cwd(),
     path.join(home, 'Code'),
-    path.join(home, 'Smssy', 'Code'),
     path.join(home, 'Projects'),
-    os.tmpdir(),
-    '/tmp',
+    ...tmpRoots,
   ].filter((p) => {
     try {
       return fs.existsSync(p);
@@ -153,11 +152,11 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
 
   const rawRoots =
     cliRoots.length > 0
-      ? [...cliRoots, os.tmpdir(), '/tmp']
+      ? [...cliRoots, ...tmpRoots]
       : envRoots.length > 0
-        ? [...envRoots, os.tmpdir(), '/tmp']
+        ? [...envRoots, ...tmpRoots]
         : fileRoots.length > 0
-          ? [...fileRoots, os.tmpdir(), '/tmp']
+          ? [...fileRoots, ...tmpRoots]
           : fallbackRoots;
 
   const allowedRoots = [...new Set(rawRoots.map(safeRealpath))];
@@ -261,7 +260,11 @@ export function reloadConfigIfChanged(config) {
 
 export function isWithinRoots(targetPath, roots) {
   const realTarget = safeRealpath(targetPath);
-  return roots.some((root) => realTarget === root || realTarget.startsWith(root + path.sep));
+  const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+  return roots.some((root) => {
+    const normRoot = process.platform === 'win32' ? root.toLowerCase() : root;
+    return normTarget === normRoot || normTarget.startsWith(normRoot + path.sep);
+  });
 }
 
 export function assertWorkspaceAllowed(targetPath, config) {

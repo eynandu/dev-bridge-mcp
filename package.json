@@ -1,8 +1,30 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.7.1",
-  "description": "Zero-dependency universal local engineering, ops, global skills, ego-browser bridge & long-horizon planning MCP server (Git, network/loopback runner, dev processes, SSH deploy, external HTTP APIs, SQLite/Postgres DB, Docker Compose, Superpowers x Beads DAG planner, ~/.agents/skills loader, ego-browser LaunchAgent bridge).",
+  "version": "1.8.0",
+  "description": "Zero-dependency cross-platform (macOS / Windows / Linux) local engineering, ops, multi-directory global skills, host-bridge & long-horizon planning MCP server.",
+  "license": "MIT",
   "type": "module",
+  "os": [
+    "darwin",
+    "win32",
+    "linux"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eynandu/dev-bridge-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "gemini",
+    "claude-code",
+    "cursor",
+    "codex",
+    "developer-tools",
+    "cross-platform",
+    "macos",
+    "windows"
+  ],
   "bin": {
     "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs",
     "dev-bridge-ego-daemon": "./bin/ego-host-bridge.mjs",

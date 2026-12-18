@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const BRIDGE_SCRIPT = path.resolve(__dirname, '../bin/ego-host-bridge.mjs');
 export const INSTALL_SCRIPT = path.resolve(__dirname, '../bin/install-ego-bridge.mjs');
-export const SERVICE_LABEL = 'com.wuji.dev-bridge-ego';
+export const SERVICE_LABEL = 'io.dev-bridge-mcp.host-bridge';
+const LEGACY_SERVICE_LABEL = 'com.wuji.dev-bridge-ego';
 export const STATE_DIR = path.join(os.homedir(), '.dev-bridge-mcp');
 export const TOKEN_PATH = path.join(STATE_DIR, 'ego-bridge.token');
 export const LAUNCH_AGENTS_DIR = path.join(os.homedir(), 'Library', 'LaunchAgents');
@@ -189,7 +190,8 @@ async function tryLaunchctlBootstrap(port, { forceRestart = false } = {}) {
     }
   }
 
-  // Try unloading any stale definition first, then bootstrap fresh
+  // Try unloading any stale or legacy definition first, then bootstrap fresh
+  await execFileAsync('/bin/launchctl', ['bootout', `gui/${uid}/${LEGACY_SERVICE_LABEL}`], 4000);
   await execFileAsync('/bin/launchctl', ['bootout', serviceTarget], 5000);
   const boot = await execFileAsync('/bin/launchctl', ['bootstrap', `gui/${uid}`, PLIST_PATH], 10_000);
   if (!boot.ok) {

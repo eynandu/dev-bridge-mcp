@@ -16,6 +16,12 @@ function parseFrontmatter(markdown) {
   return meta;
 }
 
+function isSameOrSubPath(target, base) {
+  const normTarget = process.platform === 'win32' ? target.toLowerCase() : target;
+  const normBase = process.platform === 'win32' ? base.toLowerCase() : base;
+  return normTarget === normBase || normTarget.startsWith(normBase + path.sep);
+}
+
 function listFilesRecursive(baseDir, currentDir = baseDir, acc = []) {
   if (!fs.existsSync(currentDir)) return acc;
   for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
@@ -30,7 +36,7 @@ function listFilesRecursive(baseDir, currentDir = baseDir, acc = []) {
     if (stat.isDirectory()) {
       listFilesRecursive(baseDir, full, acc);
     } else {
-      acc.push(path.relative(baseDir, full));
+      acc.push(path.relative(baseDir, full).replace(/\\/g, '/'));
     }
   }
   return acc;
@@ -52,9 +58,7 @@ function resolveSkillsRoots(overrideDir, config) {
     .filter(Boolean);
   const roots = rawList.map((dir) => {
     const resolved = safeRealpath(dir);
-    const insideConfigured = configured.some(
-      (base) => resolved === base || resolved.startsWith(base + path.sep)
-    );
+    const insideConfigured = configured.some((base) => isSameOrSubPath(resolved, base));
     if (insideConfigured) return resolved;
     return assertWorkspaceAllowed(dir, config);
   });
@@ -265,14 +269,17 @@ export function createSkillsModule(config) {
       const { folder, sourceDir } = found;
       const realFolder = fs.realpathSync(folder);
       const target = path.resolve(realFolder, String(relative_path || ''));
-      if (!target.startsWith(realFolder + path.sep)) {
+      const normRealFolder = process.platform === 'win32' ? realFolder.toLowerCase() : realFolder;
+      const normTarget = process.platform === 'win32' ? target.toLowerCase() : target;
+      if (!normTarget.startsWith(normRealFolder + path.sep)) {
         return { ok: false, error: 'Safety guardrail: path traversal blocked.' };
       }
       if (!fs.existsSync(target)) {
         return { ok: false, error: `Resource not found: ${relative_path}` };
       }
       const realTarget = fs.realpathSync(target);
-      if (!realTarget.startsWith(realFolder + path.sep)) {
+      const normRealTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+      if (!normRealTarget.startsWith(normRealFolder + path.sep)) {
         return { ok: false, error: 'Safety guardrail: symlink escape blocked.' };
       }
       const content = fs.readFileSync(realTarget, 'utf8');

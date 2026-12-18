@@ -13,7 +13,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.7.1';
+const SERVER_VERSION = '1.8.0';
 
 function sendJson(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
