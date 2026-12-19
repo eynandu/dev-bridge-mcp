@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-18
+
+### Fixed & Hardened
+- **MCP 进程防崩溃与 Stdio 协议帧保护（`src/server.mjs`）**：
+  - 新增全局 `uncaughtException` / `unhandledRejection` 捕获，记录日志到 `stderr` 而不中断 MCP 进程。
+  - 将 `console.log` / `info` / `warn` / `debug` 统一重定向到 `stderr`，彻底杜绝非 JSON-RPC 文本污染 `stdout` 导致客户端误判掉线。
+  - 新增 `process.stdout` `EPIPE` 保护与宿主主动关闭 `stdin` 的诊断日志。
+
 ## [1.9.0] - 2026-12-18
 
 ### Added & Improved

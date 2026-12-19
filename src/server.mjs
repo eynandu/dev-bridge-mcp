@@ -14,13 +14,54 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.9.0';
+const SERVER_VERSION = '1.9.1';
+
+let stdioGuardsInstalled = false;
+
+function installStdioGuards() {
+  if (stdioGuardsInstalled) return;
+  stdioGuardsInstalled = true;
+
+  // Never allow accidental console.log/info/warn/debug calls to pollute the JSON-RPC stdout frame
+  const redirectToStderr = (...args) => {
+    const text = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+    process.stderr.write(`[dev-bridge-mcp:console] ${text}\n`);
+  };
+  console.log = redirectToStderr;
+  console.info = redirectToStderr;
+  console.warn = redirectToStderr;
+  console.debug = redirectToStderr;
+
+  // Prevent EPIPE on stdout from crashing the server process
+  process.stdout.on('error', (err) => {
+    if (err?.code === 'EPIPE') return;
+    log(`stdout error: ${err?.message || err}`);
+  });
+
+  // Keep MCP alive on stray async rejections or uncaught errors instead of dropping the host connection
+  process.on('unhandledRejection', (reason) => {
+    const msg = reason instanceof Error ? reason.stack || reason.message : String(reason);
+    log(`unhandledRejection (caught, keeping server alive): ${msg}`);
+  });
+
+  process.on('uncaughtException', (err) => {
+    const msg = err instanceof Error ? err.stack || err.message : String(err);
+    log(`uncaughtException (caught, keeping server alive): ${msg}`);
+  });
+}
 
 function sendJson(obj) {
-  process.stdout.write(`${JSON.stringify(obj)}\n`);
+  try {
+    process.stdout.write(`${JSON.stringify(obj)}\n`);
+  } catch (err) {
+    if (err?.code !== 'EPIPE') {
+      log(`Failed to write JSON-RPC response: ${err?.message || err}`);
+    }
+  }
 }
 
 export function startServer(argv = process.argv.slice(2), env = process.env) {
+  installStdioGuards();
   const config = parseConfig(argv, env);
   const cleanups = [];
 
@@ -169,7 +210,10 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
     }
   });
 
-  rl.on('close', shutdown);
+  rl.on('close', () => {
+    log('stdin closed by host client; shutting down cleanly');
+    shutdown();
+  });
 
   log(
     `Server ready (v${SERVER_VERSION}, modules=[${config.enabledModules.join(',')}], tools=${tools.length}, roots=${config.allowedRoots.length})`
