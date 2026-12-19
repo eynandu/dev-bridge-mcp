@@ -447,8 +447,12 @@ test('CDP module: detect local Chrome/Edge, auto-launch headless CDP, goto/eval/
     } catch {
       // ignore
     }
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Windows Chrome/Edge child process may hold temp profile lock briefly after taskkill
+    }
   });
 
   const before = await cdp.handlers.cdp_status({ port });

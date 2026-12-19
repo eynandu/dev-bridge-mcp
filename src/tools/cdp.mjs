@@ -456,34 +456,36 @@ export function createCdpModule(config) {
     let launchedVia = 'direct';
     let spawnError = null;
 
-    try {
-      const child = spawnCrossPlatform(chosen.executable, launchArgs, {
-        detached: true,
-        stdio: 'ignore',
-        env: buildEnhancedEnv(config.extraPath),
-        windowsHide: Boolean(headless),
-      });
-      launchedPid = child.pid;
-      child.on('error', (err) => {
-        spawnError = err;
-      });
-      child.unref();
-    } catch (err) {
-      if (process.platform === 'darwin') {
-        const bridgePort = config.egoBridgePort || 47891;
-        const bridged = await callBridge(
-          bridgePort,
-          'POST',
-          '/launch-cdp',
-          { executable: chosen.executable, args: launchArgs, cdpPort: port, headless: Boolean(headless) },
-          8000
-        );
-        if (bridged.connected && bridged.status === 200 && bridged.data?.ok) {
-          launchedPid = bridged.data.pid;
-          launchedVia = 'host-bridge';
-        }
+    // On macOS, prefer host-bridge daemon first so Chrome/Edge launches outside GUI XPC sandboxes
+    if (process.platform === 'darwin') {
+      const bridgePort = config.egoBridgePort || 47891;
+      const bridged = await callBridge(
+        bridgePort,
+        'POST',
+        '/launch-cdp',
+        { executable: chosen.executable, args: launchArgs, cdpPort: port, headless: Boolean(headless) },
+        8000
+      );
+      if (bridged.connected && bridged.status === 200 && bridged.data?.ok) {
+        launchedPid = bridged.data.pid;
+        launchedVia = 'host-bridge';
       }
-      if (!launchedPid) {
+    }
+
+    if (!launchedPid) {
+      try {
+        const child = spawnCrossPlatform(chosen.executable, launchArgs, {
+          detached: true,
+          stdio: 'ignore',
+          env: buildEnhancedEnv(config.extraPath),
+          windowsHide: Boolean(headless),
+        });
+        launchedPid = child.pid;
+        child.on('error', (err) => {
+          spawnError = err;
+        });
+        child.unref();
+      } catch (err) {
         return {
           ok: false,
           error: `Failed to spawn ${chosen.name}: ${err.message}`,
