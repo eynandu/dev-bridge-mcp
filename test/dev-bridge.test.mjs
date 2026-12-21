@@ -20,7 +20,7 @@ import { createSshModule, resolveSshHostAlias } from '../src/tools/ssh.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 43 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 44 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -61,9 +61,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 43 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.9.1');
+  assert.equal(responses[0].result.serverInfo.version, '1.10.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 43);
+  assert.equal(tools.length, 44);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -291,6 +291,56 @@ test('Process module: start, read logs, and stop a managed background process', 
   const portCheck = await proc.handlers.port_check({ port: 65432 });
   assert.equal(portCheck.ok, true);
   assert.equal(typeof portCheck.in_use, 'boolean');
+
+  // proc_wait: log file pattern match
+  const logFile = path.join(tmp, 'job.log');
+  fs.writeFileSync(logFile, 'booting...\n');
+  setTimeout(() => fs.appendFileSync(logFile, 'job_id=JOB001 status=submitted\n'), 250);
+  const matched = await proc.handlers.proc_wait({
+    log_path: logFile,
+    pattern: 'submitted',
+    max_wait_sec: 5,
+    interval_sec: 0.2,
+  });
+  assert.equal(matched.ok, true);
+  assert.equal(matched.status, 'matched');
+  assert.equal(matched.matched, true);
+  assert.match(matched.matched_lines[0], /JOB001/);
+
+  // proc_wait: pending timeout returns ok=true with hint
+  const pending = await proc.handlers.proc_wait({
+    log_path: logFile,
+    pattern: 'NEVER_APPEARS',
+    max_wait_sec: 0.5,
+    interval_sec: 0.2,
+  });
+  assert.equal(pending.ok, true);
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.matched, false);
+  assert.match(pending.hint, /proc_wait/);
+
+  // proc_wait: managed proc_id exit
+  const shortProc = await proc.handlers.proc_start({
+    cwd: tmp,
+    command: 'node',
+    args: ['-e', 'setTimeout(() => { console.log("done-flag"); process.exit(0); }, 250);'],
+    name: 'short-job',
+    wait_ms: 50,
+  });
+  assert.equal(shortProc.ok, true);
+  const exited = await proc.handlers.proc_wait({
+    proc_id: 'short-job',
+    max_wait_sec: 5,
+    interval_sec: 0.2,
+  });
+  assert.equal(exited.ok, true);
+  assert.equal(exited.status, 'exited');
+  assert.equal(exited.exitCode, 0);
+
+  // proc_wait: pure sleep
+  const slept = await proc.handlers.proc_wait({ max_wait_sec: 0.5 });
+  assert.equal(slept.ok, true);
+  assert.equal(slept.status, 'slept');
 });
 
 test('Skills module: multi-dir priority (~/.agents/skills first), dedup, read SKILL.md, resource, and block traversal', async (t) => {

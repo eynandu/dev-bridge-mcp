@@ -1,9 +1,88 @@
+import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
-import { assertWorkspaceAllowed, redactSecrets } from '../config.mjs';
+import { assertWorkspaceAllowed, isWithinRoots, redactSecrets } from '../config.mjs';
 import { buildEnhancedEnv, killProcessTree, runProcess, spawnCrossPlatform } from '../proc.mjs';
+import { resolveSshHostAlias } from './ssh.mjs';
 
 const MAX_LOG_LINES = 500;
+const MAX_LOCAL_READ_BYTES = 256 * 1024;
+
+function shellQuotePosix(str) {
+  return `'${String(str).replace(/'/g, `'\\''`)}'`;
+}
+
+function assertReadableLogPath(logPath, config) {
+  const raw = String(logPath || '').trim();
+  if (!raw) throw new Error('Missing log_path.');
+  const resolved = path.resolve(raw);
+  const extraTempRoots = [os.tmpdir()];
+  if (process.platform !== 'win32') {
+    extraTempRoots.push('/tmp', '/private/tmp');
+  }
+  const allowed = [...(config.allowedRoots || []), ...extraTempRoots];
+  if (!isWithinRoots(resolved, allowed)) {
+    throw new Error(`Log path "${resolved}" is outside allowed roots and temp directories.`);
+  }
+  return resolved;
+}
+
+function readLocalLogTail(filePath, maxLines = 200) {
+  if (!fs.existsSync(filePath)) return { exists: false, lines: [] };
+  const stat = fs.statSync(filePath);
+  const start = Math.max(0, stat.size - MAX_LOCAL_READ_BYTES);
+  const length = stat.size - start;
+  let text = '';
+  if (length > 0) {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(length);
+      fs.readSync(fd, buf, 0, length, start);
+      text = buf.toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return { exists: true, lines: lines.slice(-maxLines) };
+}
+
+function isLocalPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function compilePattern(pattern, caseInsensitive = false) {
+  if (!pattern) return null;
+  const flags = caseInsensitive ? 'i' : '';
+  try {
+    return new RegExp(pattern, flags);
+  } catch {
+    const escaped = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(escaped, flags);
+  }
+}
+
+function assertWaitSshHost(host, config) {
+  const { host: resolved, resolvedFrom } = resolveSshHostAlias(host);
+  if (!resolved || /[\s;|&$`()]/.test(resolved)) {
+    throw new Error(`Invalid SSH host: ${host}`);
+  }
+  if (Array.isArray(config.sshHostAllowlist) && config.sshHostAllowlist.length > 0) {
+    if (!config.sshHostAllowlist.includes(resolved)) {
+      throw new Error(
+        `SSH host "${resolved}" is not in sshHostAllowlist ([${config.sshHostAllowlist.join(', ')}]).`
+      );
+    }
+  }
+  return { host: resolved, resolvedFrom };
+}
 
 function tryTcpConnect(host, port, timeoutMs = 1000) {
   return new Promise((resolve) => {
@@ -108,6 +187,25 @@ export function createProcessModule(config) {
           health_url: { type: 'string', description: 'Optional local HTTP health endpoint URL to verify 2xx/3xx response.' },
           timeout_ms: { type: 'number', description: 'Max wait time in ms, default 30000.' },
           interval_ms: { type: 'number', description: 'Polling interval in ms, default 300.' },
+        },
+      },
+    },
+    {
+      name: 'proc_wait',
+      description: 'Wait in-turn for a short-running local or remote SSH task (log file pattern match, PID/managed-process exit, or fixed sleep) without ending the conversation turn. Capped at 50s per call (safely under 60s MCP client timeout); returns ok=true with status="pending" and latest log tail if not yet finished so the caller can call proc_wait again.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          host: { type: 'string', description: 'Optional SSH host alias from ~/.ssh/config (or user@host) for remote log/PID polling. Omit for local machine.' },
+          log_path: { type: 'string', description: 'Optional local or remote log file path to poll (local allows allowedRoots and temp/tmp dirs).' },
+          pattern: { type: 'string', description: 'Optional regex (or literal substring) to match in log_path or managed proc_id logs; returns immediately on match.' },
+          case_insensitive: { type: 'boolean', description: 'Case-insensitive pattern matching. Default false.' },
+          pid: { type: 'number', description: 'Optional local or remote OS process ID to watch until exit (can be combined with log_path/pattern).' },
+          proc_id: { type: 'string', description: 'Optional managed process ID or name from proc_start (local only).' },
+          max_wait_sec: { type: 'number', description: 'Max seconds to wait in this call (default 35, capped at 50).' },
+          interval_sec: { type: 'number', description: 'Polling interval in seconds (default 5 for SSH, 2 for local; min 0.5, max 30).' },
+          tail_lines: { type: 'number', description: 'Number of recent log lines to return (default 40, max 200).' },
         },
       },
     },
@@ -287,6 +385,188 @@ export function createProcessModule(config) {
       }
 
       return { ok: false, ready: false, error: `Timed out waiting for ${health_url || `${host}:${port}`}`, elapsedMs: Date.now() - start };
+    },
+
+    async proc_wait({
+      host,
+      log_path,
+      pattern,
+      case_insensitive = false,
+      pid,
+      proc_id,
+      max_wait_sec = 35,
+      interval_sec,
+      tail_lines = 40,
+    } = {}) {
+      const start = Date.now();
+      const waitSec = Math.min(Math.max(Number(max_wait_sec) || 35, 0.5), 50);
+      const isRemote = Boolean(host && String(host).trim());
+      const defaultInterval = isRemote ? 5 : 2;
+      const stepMs = Math.round(Math.min(Math.max(Number(interval_sec) || defaultInterval, 0.2), 30) * 1000);
+      const tailCount = Math.min(Math.max(Number(tail_lines) || 40, 1), 200);
+      const scanLines = Math.max(tailCount, 200);
+      const regex = compilePattern(pattern, Boolean(case_insensitive));
+      const targetPid = pid !== undefined && pid !== null ? Number(pid) : null;
+      if (targetPid !== null && (!Number.isInteger(targetPid) || targetPid <= 0)) {
+        return { ok: false, error: 'pid must be a positive integer.' };
+      }
+      if (proc_id && isRemote) {
+        return { ok: false, error: 'proc_id is only supported for local managed processes (omit host).' };
+      }
+
+      if (!log_path && targetPid === null && !proc_id) {
+        await new Promise((r) => setTimeout(r, Math.round(waitSec * 1000)));
+        const elapsedSec = Number(((Date.now() - start) / 1000).toFixed(1));
+        return {
+          ok: true,
+          status: 'slept',
+          matched: false,
+          waited_sec: waitSec,
+          elapsed_sec: elapsedSec,
+        };
+      }
+
+      let resolvedLocalLog = null;
+      let sshTarget = null;
+      let sshResolvedFrom = null;
+      if (isRemote) {
+        const resolved = assertWaitSshHost(host, config);
+        sshTarget = resolved.host;
+        sshResolvedFrom = resolved.resolvedFrom;
+      } else if (log_path) {
+        resolvedLocalLog = assertReadableLogPath(log_path, config);
+      }
+
+      const deadline = start + Math.round(waitSec * 1000);
+      let polls = 0;
+      let lastTail = [];
+      let logExists = false;
+
+      while (true) {
+        polls += 1;
+        let lines = [];
+        let pidAlive = null;
+        let managedExitCode = null;
+
+        if (proc_id) {
+          const entry = findEntry(proc_id);
+          if (!entry) return { ok: false, error: `Managed process not found: ${proc_id}` };
+          lines = entry.logs.slice(-scanLines);
+          logExists = true;
+          pidAlive = entry.status === 'running';
+          managedExitCode = entry.exitCode;
+        } else if (isRemote) {
+          const parts = [];
+          if (targetPid !== null) {
+            parts.push(`kill -0 ${targetPid} 2>/dev/null && echo "__PID_ALIVE__" || echo "__PID_EXITED__"`);
+          }
+          if (log_path) {
+            const qPath = shellQuotePosix(String(log_path).trim());
+            parts.push(`echo "__LOG_SEP__"`);
+            parts.push(`if [ -f ${qPath} ]; then tail -n ${scanLines} -- ${qPath}; else echo "__LOG_MISSING__"; fi`);
+          }
+          const res = await runProcess(
+            'ssh',
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', sshTarget, parts.join('; ')],
+            { timeoutMs: 20_000, extraPath: config.extraPath }
+          );
+          if (res.code !== 0 && !res.stdout) {
+            return {
+              ok: false,
+              host: sshTarget,
+              ...(sshResolvedFrom ? { alias_resolved_from: sshResolvedFrom } : {}),
+              error: res.stderr?.trim() || `SSH poll failed with code ${res.code}`,
+              elapsed_sec: Number(((Date.now() - start) / 1000).toFixed(1)),
+              polls,
+            };
+          }
+          const rawOut = (res.stdout || '').replace(/\r\n/g, '\n');
+          if (targetPid !== null) {
+            pidAlive = rawOut.includes('__PID_ALIVE__');
+          }
+          if (log_path) {
+            const sepIdx = rawOut.indexOf('__LOG_SEP__\n');
+            const logPart = sepIdx >= 0 ? rawOut.slice(sepIdx + '__LOG_SEP__\n'.length) : rawOut;
+            if (logPart.trim() === '__LOG_MISSING__') {
+              logExists = false;
+              lines = [];
+            } else {
+              logExists = true;
+              lines = logPart.split('\n').filter((l, i, arr) => !(i === arr.length - 1 && l === ''));
+            }
+          }
+        } else {
+          if (targetPid !== null) {
+            pidAlive = isLocalPidAlive(targetPid);
+          }
+          if (resolvedLocalLog) {
+            const read = readLocalLogTail(resolvedLocalLog, scanLines);
+            logExists = read.exists;
+            lines = read.lines;
+          }
+        }
+
+        const redactedLines = lines.map((l) => redactSecrets(l));
+        lastTail = redactedLines.slice(-tailCount);
+
+        if (regex && redactedLines.length > 0) {
+          const matchedLines = redactedLines.filter((l) => regex.test(l));
+          if (matchedLines.length > 0) {
+            return {
+              ok: true,
+              status: 'matched',
+              matched: true,
+              ...(sshTarget ? { host: sshTarget } : {}),
+              ...(sshResolvedFrom ? { alias_resolved_from: sshResolvedFrom } : {}),
+              ...(log_path ? { log_path: resolvedLocalLog || log_path, log_exists: logExists } : {}),
+              ...(targetPid !== null ? { pid: targetPid, pid_alive: pidAlive } : {}),
+              ...(proc_id ? { proc_id, pid_alive: pidAlive, exitCode: managedExitCode } : {}),
+              pattern,
+              matched_lines: matchedLines.slice(-10),
+              tail: lastTail.join('\n'),
+              polls,
+              elapsed_sec: Number(((Date.now() - start) / 1000).toFixed(1)),
+            };
+          }
+        }
+
+        if (pidAlive === false) {
+          return {
+            ok: true,
+            status: 'exited',
+            matched: false,
+            ...(sshTarget ? { host: sshTarget } : {}),
+            ...(sshResolvedFrom ? { alias_resolved_from: sshResolvedFrom } : {}),
+            ...(log_path ? { log_path: resolvedLocalLog || log_path, log_exists: logExists } : {}),
+            ...(targetPid !== null ? { pid: targetPid, pid_alive: false } : {}),
+            ...(proc_id ? { proc_id, pid_alive: false, exitCode: managedExitCode } : {}),
+            tail: lastTail.join('\n'),
+            polls,
+            elapsed_sec: Number(((Date.now() - start) / 1000).toFixed(1)),
+          };
+        }
+
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        await new Promise((r) => setTimeout(r, Math.min(stepMs, remaining)));
+      }
+
+      const elapsedSec = Number(((Date.now() - start) / 1000).toFixed(1));
+      return {
+        ok: true,
+        status: 'pending',
+        matched: false,
+        ...(sshTarget ? { host: sshTarget } : {}),
+        ...(sshResolvedFrom ? { alias_resolved_from: sshResolvedFrom } : {}),
+        ...(log_path ? { log_path: resolvedLocalLog || log_path, log_exists: logExists } : {}),
+        ...(targetPid !== null ? { pid: targetPid, pid_alive: true } : {}),
+        ...(proc_id ? { proc_id, pid_alive: true } : {}),
+        ...(pattern ? { pattern } : {}),
+        tail: lastTail.join('\n'),
+        polls,
+        elapsed_sec: elapsedSec,
+        hint: `Condition not yet met within ${waitSec}s. Call proc_wait again to continue waiting in the same turn instead of ending the turn.`,
+      };
     },
   };
 

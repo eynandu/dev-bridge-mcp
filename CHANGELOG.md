@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-20
+
+### Added
+- **新增 `proc_wait` 同回合短等待/轮询工具（`src/tools/process.mjs`，11 大模块共 44 个全量 `destructiveHint: false` 工具）**：
+  - 支持在当前对话回合内分段等待 1–5 分钟的本地或远端 SSH 长任务，避免模型提前结束回合反问导致无法自动续跑。
+  - 支持四种模式：**日志关键字/正则轮询**（`log_path` + `pattern`，本地支持 `allowedRoots` 与 `/tmp` / `os.tmpdir()`，远端支持 `host` SSH 别名自动解析）、**进程退出监控**（本地/远端 `pid` 或 `proc_start` 托管 `proc_id`）、**组合监控**（日志命中或进程退出先到先返）、**纯等待**（无条件 `sleep`）。
+  - 单次等待默认 `35s`（硬上限 `50s`，严格低于 MCP 客户端 60 秒单次超时红线），未命中时返回 `ok: true, status: "pending"` 及最新脱敏日志尾部与续调提示，便于模型无缝连续轮询并自动验收。
+
 ## [1.9.1] - 2026-12-18
 
 ### Fixed & Hardened
