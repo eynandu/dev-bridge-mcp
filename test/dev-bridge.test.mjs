@@ -63,7 +63,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.11.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.11.1');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 47);
   for (const tool of tools) {
@@ -650,7 +650,58 @@ test('Jobs module: persistent detached job_submit, webhook + planner callback, c
   assert.equal(cancelled.ok, true);
   assert.equal(cancelled.status, 'cancelled');
 
+  // Verify proc_wait(job_id=...) reads finished job immediately
+  const procMod = createProcessModule(config);
+  const waitedByJob = await procMod.handlers.proc_wait({ job_id: sub.job_id, max_wait_sec: 2 });
+  assert.equal(waitedByJob.ok, true);
+  assert.equal(waitedByJob.job_status, 'succeeded');
+  assert.equal(waitedByJob.exit_code, 0);
+
+  // Verify max_runtime_sec kills hung job and marks timed_out
+  const hung = await jobs.handlers.job_submit({
+    name: 'hung-job',
+    cwd: tmp,
+    command: 'node',
+    args: ['-e', 'setInterval(() => {}, 1000);'],
+    max_runtime_sec: 0.6,
+    notify_os: false,
+  });
+  assert.equal(hung.ok, true);
+  let hungFinal = null;
+  for (let i = 0; i < 30; i++) {
+    const st = await freshJobs.handlers.job_status({ job_id: hung.job_id });
+    if (st.status !== 'running') {
+      hungFinal = st;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(hungFinal, 'Hung job should time out');
+  assert.equal(hungFinal.status, 'timed_out');
+
+  // Verify attach_pid adopts an already-running process and tracks its completion
+  const externalChild = spawn(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 350);'], { stdio: 'ignore' });
+  const attached = await jobs.handlers.job_submit({
+    name: 'adopted-job',
+    attach_pid: externalChild.pid,
+    poll_interval_sec: 0.5,
+    notify_os: false,
+  });
+  assert.equal(attached.ok, true);
+  assert.equal(attached.attached, true);
+  let attachedFinal = null;
+  for (let i = 0; i < 25; i++) {
+    const st = await freshJobs.handlers.job_status({ job_id: attached.job_id });
+    if (st.status !== 'running') {
+      attachedFinal = st;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(attachedFinal, 'Attached job should finish');
+  assert.equal(attachedFinal.status, 'succeeded');
+
   const listed = await freshJobs.handlers.job_status({ cwd: tmp });
   assert.equal(listed.ok, true);
-  assert.equal(listed.count, 2);
+  assert.equal(listed.count, 3);
 });

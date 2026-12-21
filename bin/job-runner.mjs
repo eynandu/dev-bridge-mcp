@@ -26,6 +26,45 @@ function atomicWriteJson(filePath, data) {
   }
 }
 
+function isLocalPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+async function killLocalTree(pid, force = false) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  if (process.platform === 'win32') {
+    await runProcess('taskkill', ['/PID', String(pid), '/T', '/F'], { timeoutMs: 5000 });
+    return;
+  }
+  const sig = force ? 'SIGKILL' : 'SIGTERM';
+  try {
+    process.kill(-pid, sig);
+  } catch {
+    try {
+      process.kill(pid, sig);
+    } catch {
+      // already exited
+    }
+  }
+}
+
+async function killRemoteTree(host, pid, force = false, extraPath = []) {
+  if (!host || !Number.isInteger(pid) || pid <= 0) return;
+  const sig = force ? '-9' : '-TERM';
+  const cmd = `pkill ${sig} -P ${pid} 2>/dev/null || true; kill ${sig} ${pid} 2>/dev/null || true`;
+  await runProcess(
+    'ssh',
+    ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', host, cmd],
+    { timeoutMs: 15_000, extraPath }
+  );
+}
+
 function readLogTail(filePath, maxLines = 40) {
   if (!filePath || !fs.existsSync(filePath)) return [];
   try {
@@ -62,8 +101,8 @@ function compilePattern(pattern) {
 
 async function sendOsNotification(title, body) {
   try {
-    const safeTitle = String(title || 'dev-bridge-mcp').replace(/["\\]/g, ' ').slice(0, 120);
-    const safeBody = String(body || '').replace(/["\\\r\n]/g, ' ').slice(0, 240);
+    const safeTitle = String(title || 'dev-bridge-mcp').replace(/["'\\]/g, ' ').slice(0, 120);
+    const safeBody = String(body || '').replace(/["'\\\r\n]/g, ' ').slice(0, 240);
     if (process.platform === 'darwin') {
       await runProcess('osascript', ['-e', `display notification "${safeBody}" with title "${safeTitle}"`], {
         timeoutMs: 5000,
@@ -72,6 +111,21 @@ async function sendOsNotification(title, body) {
     }
     if (process.platform === 'linux') {
       const res = await runProcess('notify-send', [safeTitle, safeBody], { timeoutMs: 5000 });
+      return { channel: 'os', ok: res.code === 0 };
+    }
+    if (process.platform === 'win32') {
+      const ps = [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$n = New-Object System.Windows.Forms.NotifyIcon',
+        '$n.Icon = [System.Drawing.SystemIcons]::Information',
+        '$n.Visible = $true',
+        `$n.ShowBalloonTip(5000, '${safeTitle}', '${safeBody}', [System.Windows.Forms.ToolTipIcon]::Info)`,
+        'Start-Sleep -Milliseconds 600',
+        '$n.Dispose()',
+      ].join('; ');
+      const res = await runProcess('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        timeoutMs: 8000,
+      });
       return { channel: 'os', ok: res.code === 0 };
     }
     return { channel: 'os', ok: false, skipped: 'unsupported_platform' };
@@ -87,7 +141,7 @@ function buildWebhookPayload(url, job) {
     job.host ? `Host: ${job.host}` : 'Host: local',
     job.exit_code !== null && job.exit_code !== undefined ? `Exit: ${job.exit_code}` : null,
     `Elapsed: ${job.elapsed_sec}s`,
-    `Log: ${job.log_path}`,
+    job.log_path ? `Log: ${job.log_path}` : null,
     job.tail ? `Tail:\n${job.tail.split('\n').slice(-10).join('\n')}` : null,
   ]
     .filter(Boolean)
@@ -149,7 +203,7 @@ function appendPlannerNote(job) {
     const task = (plan.tasks || []).find((t) => t.id === job.task_id);
     if (!task) return false;
     if (!Array.isArray(task.notes)) task.notes = [];
-    const noteText = `[job:${job.id}] ${job.status} (exit=${job.exit_code ?? 'n/a'}, ${job.elapsed_sec}s, log=${job.log_path})`;
+    const noteText = `[job:${job.id}] ${job.status} (exit=${job.exit_code ?? 'n/a'}, ${job.elapsed_sec}s, log=${job.log_path || 'n/a'})`;
     task.notes.push({ at: new Date().toISOString(), text: noteText });
     task.updated_at = new Date().toISOString();
     plan.updated_at = new Date().toISOString();
@@ -196,7 +250,7 @@ async function finalizeJob(metaPath, job, updates) {
     if (wh) notifications.push(wh);
   }
   updated.notifications = notifications;
-  updated.planner_notified = appendPlannerNote(updated);
+  updated.planner_notified = updated.planner_notified || appendPlannerNote(updated);
 
   atomicWriteJson(metaPath, updated);
 }
@@ -207,6 +261,7 @@ async function runLocalJob(metaPath, job) {
   const child = spawnCrossPlatform(job.command, job.args || [], {
     cwd: job.cwd,
     env,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -217,6 +272,17 @@ async function runLocalJob(metaPath, job) {
 
   const regex = compilePattern(job.pattern);
   let patternMatched = false;
+  let timedOut = false;
+  let timer = null;
+
+  if (Number(job.max_runtime_sec) > 0) {
+    timer = setTimeout(async () => {
+      timedOut = true;
+      logStream.write(`\n[job-runner] max_runtime_sec (${job.max_runtime_sec}s) exceeded; terminating process tree\n`);
+      await killLocalTree(child.pid, false);
+      setTimeout(() => void killLocalTree(child.pid, true), 1500);
+    }, Math.round(Number(job.max_runtime_sec) * 1000));
+  }
 
   const handleChunk = (chunk) => {
     const text = chunk.toString('utf8');
@@ -231,7 +297,7 @@ async function runLocalJob(metaPath, job) {
   child.stdout.on('data', handleChunk);
   child.stderr.on('data', handleChunk);
 
-  await new Promise((resolve) => {
+  const result = await new Promise((resolve) => {
     child.on('error', (err) => {
       logStream.write(`\n[job-runner error] ${err.message}\n`);
       logStream.end(() => resolve({ code: 1, signal: null }));
@@ -239,47 +305,107 @@ async function runLocalJob(metaPath, job) {
     child.on('close', (code, signal) => {
       logStream.end(() => resolve({ code, signal }));
     });
-  }).then(async ({ code, signal }) => {
-    const tail = readLogTail(job.log_path, 40).join('\n');
-    const status = code === 0 ? 'succeeded' : 'failed';
-    await finalizeJob(metaPath, job, {
-      status,
-      exit_code: code,
-      signal: signal || null,
-      tail,
-    });
   });
+
+  if (timer) clearTimeout(timer);
+  const tail = readLogTail(job.log_path, 40).join('\n');
+  const status = timedOut ? 'timed_out' : result.code === 0 ? 'succeeded' : 'failed';
+  await finalizeJob(metaPath, job, {
+    status,
+    exit_code: result.code,
+    signal: result.signal || null,
+    tail,
+  });
+}
+
+async function watchLocalAttachedPid(metaPath, job) {
+  job.watcher_pid = process.pid;
+  atomicWriteJson(metaPath, job);
+
+  const pollMs = Math.max(Number(job.poll_interval_sec) || 2, 0.5) * 1000;
+  const regex = compilePattern(job.pattern);
+  const maxRuntimeMs = Number(job.max_runtime_sec) > 0 ? Math.round(Number(job.max_runtime_sec) * 1000) : null;
+  const startMs = Date.parse(job.started_at) || Date.now();
+
+  while (true) {
+    try {
+      const cur = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (cur.status === 'cancelled') {
+        await finalizeJob(metaPath, cur, { status: 'cancelled' });
+        return;
+      }
+    } catch {
+      // continue
+    }
+
+    const tailLines = job.log_path ? readLogTail(job.log_path, 40) : [];
+    const tail = tailLines.join('\n');
+    if (regex && !job.pattern_matched_at && regex.test(tail)) {
+      job.pattern_matched_at = new Date().toISOString();
+      atomicWriteJson(metaPath, job);
+    }
+
+    if (!isLocalPidAlive(job.pid)) {
+      await finalizeJob(metaPath, job, {
+        status: 'succeeded',
+        exit_code: null,
+        tail,
+      });
+      return;
+    }
+
+    if (maxRuntimeMs && Date.now() - startMs >= maxRuntimeMs) {
+      await killLocalTree(job.pid, false);
+      await new Promise((r) => setTimeout(r, 800));
+      if (isLocalPidAlive(job.pid)) await killLocalTree(job.pid, true);
+      await finalizeJob(metaPath, job, {
+        status: 'timed_out',
+        exit_code: null,
+        tail,
+      });
+      return;
+    }
+
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
 }
 
 async function runRemoteJob(metaPath, job) {
   job.watcher_pid = process.pid;
-  const exitFile = `${job.log_path}.exit`;
-  const qLog = shellQuotePosix(job.log_path);
-  const qExit = shellQuotePosix(exitFile);
-  const inner = `( ${job.command} ) > ${qLog} 2>&1; echo $? > ${qExit}`;
-  const launchCmd = `rm -f ${qExit}; nohup sh -c ${shellQuotePosix(inner)} >/dev/null 2>&1 < /dev/null & echo $!`;
+  const isAttached = Boolean(job.attached);
+  const exitFile = !isAttached && job.log_path ? `${job.log_path}.exit` : null;
+  const qLog = job.log_path ? shellQuotePosix(job.log_path) : null;
+  const qExit = exitFile ? shellQuotePosix(exitFile) : null;
 
-  const launch = await runProcess(
-    'ssh',
-    ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=accept-new', job.host, launchCmd],
-    { timeoutMs: 30_000, extraPath: job.extra_path || [] }
-  );
+  if (!isAttached) {
+    const inner = `( ${job.command} ) > ${qLog} 2>&1; echo $? > ${qExit}`;
+    const launchCmd = `rm -f ${qExit}; nohup sh -c ${shellQuotePosix(inner)} >/dev/null 2>&1 < /dev/null & echo $!`;
 
-  if (launch.code !== 0) {
-    await finalizeJob(metaPath, job, {
-      status: 'failed',
-      exit_code: launch.code,
-      tail: redactSecrets(launch.stderr || launch.stdout || 'Failed to launch remote SSH job.'),
-    });
-    return;
+    const launch = await runProcess(
+      'ssh',
+      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=accept-new', job.host, launchCmd],
+      { timeoutMs: 30_000, extraPath: job.extra_path || [] }
+    );
+
+    if (launch.code !== 0) {
+      await finalizeJob(metaPath, job, {
+        status: 'failed',
+        exit_code: launch.code,
+        tail: redactSecrets(launch.stderr || launch.stdout || 'Failed to launch remote SSH job.'),
+      });
+      return;
+    }
+
+    const remotePid = Number((launch.stdout || '').trim().split(/\s+/).pop());
+    job.pid = Number.isInteger(remotePid) && remotePid > 0 ? remotePid : null;
   }
 
-  const remotePid = Number((launch.stdout || '').trim().split(/\s+/).pop());
-  job.pid = Number.isInteger(remotePid) && remotePid > 0 ? remotePid : null;
   atomicWriteJson(metaPath, job);
 
   const pollMs = Math.max(Number(job.poll_interval_sec) || 15, 2) * 1000;
   const regex = compilePattern(job.pattern);
+  const maxRuntimeMs = Number(job.max_runtime_sec) > 0 ? Math.round(Number(job.max_runtime_sec) * 1000) : null;
+  const startMs = Date.parse(job.started_at) || Date.now();
 
   while (true) {
     await new Promise((r) => setTimeout(r, pollMs));
@@ -294,12 +420,15 @@ async function runRemoteJob(metaPath, job) {
       // continue
     }
 
-    const checkParts = [
-      `if [ -f ${qExit} ]; then echo "__EXIT__:$(cat ${qExit})"; else echo "__NO_EXIT__"; fi`,
-      job.pid ? `kill -0 ${job.pid} 2>/dev/null && echo "__ALIVE__" || echo "__DEAD__"` : `echo "__DEAD__"`,
-      `echo "__TAIL__"`,
-      `if [ -f ${qLog} ]; then tail -n 40 -- ${qLog}; fi`,
-    ];
+    const checkParts = [];
+    if (qExit) {
+      checkParts.push(`if [ -f ${qExit} ]; then echo "__EXIT__:$(cat ${qExit})"; else echo "__NO_EXIT__"; fi`);
+    }
+    checkParts.push(job.pid ? `kill -0 ${job.pid} 2>/dev/null && echo "__ALIVE__" || echo "__DEAD__"` : `echo "__DEAD__"`);
+    if (qLog) {
+      checkParts.push(`echo "__TAIL__"`);
+      checkParts.push(`if [ -f ${qLog} ]; then tail -n 40 -- ${qLog}; fi`);
+    }
 
     const poll = await runProcess(
       'ssh',
@@ -335,7 +464,19 @@ async function runRemoteJob(metaPath, job) {
 
     if (!isAlive) {
       await finalizeJob(metaPath, job, {
-        status: 'failed',
+        status: isAttached ? 'succeeded' : 'failed',
+        exit_code: null,
+        tail,
+      });
+      return;
+    }
+
+    if (maxRuntimeMs && Date.now() - startMs >= maxRuntimeMs) {
+      await killRemoteTree(job.host, job.pid, false, job.extra_path || []);
+      await new Promise((r) => setTimeout(r, 1500));
+      await killRemoteTree(job.host, job.pid, true, job.extra_path || []);
+      await finalizeJob(metaPath, job, {
+        status: 'timed_out',
         exit_code: null,
         tail,
       });
@@ -352,6 +493,8 @@ async function main() {
   const job = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
   if (job.host) {
     await runRemoteJob(metaPath, job);
+  } else if (job.attached) {
+    await watchLocalAttachedPid(metaPath, job);
   } else {
     await runLocalJob(metaPath, job);
   }

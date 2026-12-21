@@ -203,6 +203,7 @@ export function createProcessModule(config) {
           case_insensitive: { type: 'boolean', description: 'Case-insensitive pattern matching. Default false.' },
           pid: { type: 'number', description: 'Optional local or remote OS process ID to watch until exit (can be combined with log_path/pattern).' },
           proc_id: { type: 'string', description: 'Optional managed process ID or name from proc_start (local only).' },
+          job_id: { type: 'string', description: 'Optional persistent job ID from job_submit; auto-resolves host, pid, log_path, and pattern.' },
           max_wait_sec: { type: 'number', description: 'Max seconds to wait in this call (default 35, capped at 50).' },
           interval_sec: { type: 'number', description: 'Polling interval in seconds (default 5 for SSH, 2 for local; min 0.5, max 30).' },
           tail_lines: { type: 'number', description: 'Number of recent log lines to return (default 40, max 200).' },
@@ -394,12 +395,42 @@ export function createProcessModule(config) {
       case_insensitive = false,
       pid,
       proc_id,
+      job_id,
       max_wait_sec = 35,
       interval_sec,
       tail_lines = 40,
     } = {}) {
       const start = Date.now();
       const waitSec = Math.min(Math.max(Number(max_wait_sec) || 35, 0.5), 50);
+
+      if (job_id) {
+        const cleanJobId = String(job_id).replace(/[^a-zA-Z0-9_-]/g, '');
+        const jobFile = path.join(config.jobsDir, `${cleanJobId}.json`);
+        if (!fs.existsSync(jobFile)) {
+          return { ok: false, error: `Job not found: ${job_id}` };
+        }
+        const job = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+        if (job.status !== 'running') {
+          return {
+            ok: true,
+            status: job.status === 'succeeded' ? 'exited' : job.status,
+            job_id: job.id,
+            job_status: job.status,
+            exit_code: job.exit_code,
+            matched: Boolean(job.pattern_matched_at),
+            host: job.host || 'local',
+            log_path: job.log_path,
+            tail: job.tail || (job.log_path && !job.host ? readLocalLogTail(job.log_path, tail_lines).lines.join('\n') : ''),
+            polls: 1,
+            elapsed_sec: 0,
+          };
+        }
+        if (!host && job.host) host = job.host;
+        if (!log_path && job.log_path) log_path = job.log_path;
+        if ((pid === undefined || pid === null) && job.pid) pid = job.pid;
+        if (!pattern && job.pattern) pattern = job.pattern;
+      }
+
       const isRemote = Boolean(host && String(host).trim());
       const defaultInterval = isRemote ? 5 : 2;
       const stepMs = Math.round(Math.min(Math.max(Number(interval_sec) || defaultInterval, 0.2), 30) * 1000);

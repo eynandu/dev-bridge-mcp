@@ -15,7 +15,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.11.0';
+const SERVER_VERSION = '1.11.1';
 
 let stdioGuardsInstalled = false;
 

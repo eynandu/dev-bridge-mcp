@@ -1,6 +1,6 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Zero-dependency cross-platform (macOS / Windows / Linux) local engineering, ops, Chrome/Edge CDP browser automation, multi-directory global skills, host-bridge & long-horizon planning MCP server.",
   "license": "MIT",
   "type": "module",

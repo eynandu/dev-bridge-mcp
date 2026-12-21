@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-20
+
+### Improved & Fixed
+- **打通 `proc_wait` 与 `jobs` 衔接**：`proc_wait` 新增可选 `job_id` 参数，可直接按 `job_id` 自动解析本机/远端 `host`、`pid`、`log_path` 与 `pattern` 进行短轮询，已完成作业秒返终态。
+- **`job_submit` 新增防卡死超时与进程接管**：新增可选 `max_runtime_sec`（超时自动终止进程树、标记 `timed_out` 并触发通知）与 `attach_pid`（接管已在运行的本地或远端 PID 纳入持久化账本与完结通知）。
+- **`job_cancel` 完整进程树回收**：本地 POSIX 作业以独立进程组启动并通过 `kill -PGID` 回收整棵子树；远端 SSH 联动 `pkill -P` + `kill`，彻底杜绝孤儿进程残留。
+- **跨平台通知与重启兜底**：补齐 Windows 11 PowerShell 托盘通知；本机重启导致监视进程退出后，`job_status` 活体刷新发现终态时自动补写 `planner` 任务备注。
+
 ## [1.11.0] - 2026-12-20
 
 ### Added

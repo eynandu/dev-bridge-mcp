@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertWorkspaceAllowed, redactSecrets, safeRealpath } from '../config.mjs';
+import { assertWorkspaceAllowed, isWithinRoots, redactSecrets, safeRealpath } from '../config.mjs';
 import { runProcess } from '../proc.mjs';
 import { resolveSshHostAlias } from './ssh.mjs';
 
@@ -78,6 +79,24 @@ function atomicWriteJson(filePath, data) {
   }
 }
 
+function appendPlannerNoteSync(job) {
+  if (job.planner_notified || !job.plan_file || !job.task_id || !fs.existsSync(job.plan_file)) return false;
+  try {
+    const plan = JSON.parse(fs.readFileSync(job.plan_file, 'utf8'));
+    const task = (plan.tasks || []).find((t) => t.id === job.task_id);
+    if (!task) return false;
+    if (!Array.isArray(task.notes)) task.notes = [];
+    const noteText = `[job:${job.id}] ${job.status} (exit=${job.exit_code ?? 'n/a'}, ${job.elapsed_sec}s, log=${job.log_path || 'n/a'})`;
+    task.notes.push({ at: new Date().toISOString(), text: noteText });
+    task.updated_at = new Date().toISOString();
+    plan.updated_at = new Date().toISOString();
+    atomicWriteJson(job.plan_file, plan);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function findPlanFile(plansDir, planId, cwd) {
   if (!planId || !plansDir || !fs.existsSync(plansDir)) return null;
   const clean = String(planId).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]/g, '');
@@ -106,6 +125,16 @@ function findPlanFile(plansDir, planId, cwd) {
     }
   }
   return matches.length === 1 ? matches[0] : null;
+}
+
+function assertReadableLocalLog(logPath, config) {
+  const resolved = path.resolve(String(logPath).trim());
+  const extraTemp = process.platform === 'win32' ? [os.tmpdir()] : [os.tmpdir(), '/tmp', '/private/tmp'];
+  const allowed = [...(config.allowedRoots || []), ...extraTemp];
+  if (!isWithinRoots(resolved, allowed)) {
+    throw new Error(`Log path "${resolved}" is outside allowed roots and temp directories.`);
+  }
+  return resolved;
 }
 
 export function createJobsModule(config) {
@@ -156,38 +185,40 @@ export function createJobsModule(config) {
   const tools = [
     {
       name: 'job_submit',
-      description: 'Submit a detached, persistent long-running job (5 min to multi-hour builds, tests, training, renders, or remote SSH batches) that survives MCP/client restarts and session compaction. Stores ledger under ~/.dev-bridge-mcp/jobs/, supports optional planner task linkage and pluggable OS/Webhook completion notifications.',
+      description: 'Submit a detached, persistent long-running job (5 min to multi-hour builds, tests, training, renders, or remote SSH batches) OR attach to an already-running PID (attach_pid) that survives MCP/client restarts and session compaction. Stores ledger under ~/.dev-bridge-mcp/jobs/, supports max_runtime_sec guard, optional planner task linkage, and pluggable OS/Webhook completion notifications.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Optional human-friendly job name (e.g. "full-e2e-suite").' },
-          cwd: { type: 'string', description: 'Local working directory inside allowed roots (required for local jobs).' },
-          command: { type: 'string', description: 'Executable from allowedBins (local) OR shell command string (remote SSH when host is set).' },
+          cwd: { type: 'string', description: 'Local working directory inside allowed roots (required for local command jobs).' },
+          command: { type: 'string', description: 'Executable from allowedBins (local) OR shell command string (remote SSH when host is set). Omit when using attach_pid.' },
           args: { type: 'array', items: { type: 'string' }, description: 'Explicit argument array for local commands (shell: false).' },
-          host: { type: 'string', description: 'Optional SSH host alias from ~/.ssh/config (or user@host) to run the job remotely.' },
-          remote_log_path: { type: 'string', description: 'Optional remote log file path when host is set. Defaults to /tmp/dev-bridge-job-<id>.log.' },
+          attach_pid: { type: 'number', description: 'Optional existing local or remote OS PID to adopt into persistent tracking & completion notifications (omit command).' },
+          host: { type: 'string', description: 'Optional SSH host alias from ~/.ssh/config (or user@host) to run or watch the job remotely.' },
+          log_path: { type: 'string', description: 'Optional local log file path when using attach_pid.' },
+          remote_log_path: { type: 'string', description: 'Optional remote log file path when host is set. Defaults to /tmp/dev-bridge-<id>.log for launched remote jobs.' },
           env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Optional extra environment variables for local jobs.' },
           pattern: { type: 'string', description: 'Optional regex to record early pattern match timestamp in job metadata.' },
+          max_runtime_sec: { type: 'number', description: 'Optional hard timeout in seconds; terminates the process tree, marks status="timed_out", and fires notifications.' },
           plan_id: { type: 'string', description: 'Optional planner plan_id to auto-append completion note when job finishes.' },
           task_id: { type: 'string', description: 'Optional planner task_id (used with plan_id).' },
-          notify_os: { type: 'boolean', description: 'Send native OS desktop notification upon completion (default follows config.notifications.os, false if unset).' },
+          notify_os: { type: 'boolean', description: 'Send native OS desktop notification upon completion (macOS/Windows/Linux; default follows config.notifications.os).' },
           webhook_url: { type: 'string', description: 'Optional HTTP(S) webhook URL (Feishu/Slack/Discord/generic) notified on completion.' },
           webhook_name: { type: 'string', description: 'Optional named webhook key from config.notifications.webhooks.' },
-          poll_interval_sec: { type: 'number', description: 'Watcher poll interval in seconds for remote SSH jobs (default 15, min 2, max 120).' },
+          poll_interval_sec: { type: 'number', description: 'Watcher poll interval in seconds for remote SSH or attach_pid jobs (default 15 for SSH, 2 for local attach).' },
         },
-        required: ['command'],
       },
     },
     {
       name: 'job_status',
-      description: 'Inspect a persistent long-running job (with live PID/remote check and redacted log tail) or list all saved jobs across sessions and client restarts.',
+      description: 'Inspect a persistent long-running job (with live PID/remote check, reboot-safe planner sync, and redacted log tail) or list all saved jobs across sessions and client restarts.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         type: 'object',
         properties: {
           job_id: { type: 'string', description: 'Specific job ID to inspect. Omit to list jobs.' },
-          status: { type: 'string', enum: ['all', 'running', 'succeeded', 'failed', 'cancelled'], description: 'Filter when listing jobs. Default "all".' },
+          status: { type: 'string', enum: ['all', 'running', 'succeeded', 'failed', 'cancelled', 'timed_out'], description: 'Filter when listing jobs. Default "all".' },
           cwd: { type: 'string', description: 'Optional project directory filter when listing jobs.' },
           plan_id: { type: 'string', description: 'Optional planner plan_id filter when listing jobs.' },
           tail_lines: { type: 'number', description: 'Number of recent log lines to return for a specific job. Default 40, max 200.' },
@@ -197,7 +228,7 @@ export function createJobsModule(config) {
     },
     {
       name: 'job_cancel',
-      description: 'Gracefully cancel a running persistent long-running job (local process tree or remote SSH PID) and update its ledger status to "cancelled".',
+      description: 'Gracefully cancel a running persistent long-running job (kills full local process group/tree or remote SSH process tree) and update its ledger status to "cancelled".',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         type: 'object',
@@ -216,35 +247,49 @@ export function createJobsModule(config) {
       cwd,
       command,
       args = [],
+      attach_pid,
       host,
+      log_path,
       remote_log_path,
       env = {},
       pattern,
+      max_runtime_sec,
       plan_id,
       task_id,
       notify_os,
       webhook_url,
       webhook_name,
-      poll_interval_sec = 15,
-    }) {
+      poll_interval_sec,
+    } = {}) {
       const isRemote = Boolean(host && String(host).trim());
+      const isAttach = attach_pid !== undefined && attach_pid !== null;
+      const attachPidNum = isAttach ? Number(attach_pid) : null;
+      if (isAttach && (!Number.isInteger(attachPidNum) || attachPidNum <= 0)) {
+        return { ok: false, error: 'attach_pid must be a positive integer.' };
+      }
+
       let targetHost = null;
       let resolvedFrom = null;
       let workdir = null;
       let normalizedCommand = String(command || '').trim();
-      if (!normalizedCommand) return { ok: false, error: 'Missing required "command".' };
+
+      if (!isAttach && !normalizedCommand) {
+        return { ok: false, error: 'Provide either "command" to launch a job or "attach_pid" to monitor an existing process.' };
+      }
 
       if (isRemote) {
         const res = assertHostAllowed(host);
         targetHost = res.host;
         resolvedFrom = res.resolvedFrom;
-        for (const p of DANGEROUS_REMOTE_PATTERNS) {
-          if (p.test(normalizedCommand)) {
-            return { ok: false, error: `Safety guardrail: remote command matched blocked destructive pattern (${p}).` };
+        if (!isAttach) {
+          for (const p of DANGEROUS_REMOTE_PATTERNS) {
+            if (p.test(normalizedCommand)) {
+              return { ok: false, error: `Safety guardrail: remote command matched blocked destructive pattern (${p}).` };
+            }
           }
         }
         if (cwd) workdir = safeRealpath(cwd);
-      } else {
+      } else if (!isAttach) {
         workdir = assertWorkspaceAllowed(cwd, config);
         const rawBin = path.basename(normalizedCommand);
         const normBin = process.platform === 'win32' ? rawBin.replace(/\.(exe|cmd|bat)$/i, '') : rawBin;
@@ -255,41 +300,62 @@ export function createJobsModule(config) {
           };
         }
         normalizedCommand = rawBin;
+      } else if (cwd) {
+        workdir = assertWorkspaceAllowed(cwd, config);
+      }
+
+      const maxRuntime = max_runtime_sec !== undefined && max_runtime_sec !== null ? Number(max_runtime_sec) : null;
+      if (maxRuntime !== null && (!Number.isFinite(maxRuntime) || maxRuntime <= 0)) {
+        return { ok: false, error: 'max_runtime_sec must be a positive number.' };
       }
 
       fs.mkdirSync(jobsDir, { recursive: true });
       const jobId = `job_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
       const metaPath = jobMetaPath(jobId);
-      const logPath = isRemote
-        ? String(remote_log_path || `/tmp/dev-bridge-${jobId}.log`).trim()
-        : path.join(jobsDir, `${jobId}.log`);
+
+      let logPath = null;
+      if (isRemote) {
+        logPath = remote_log_path
+          ? String(remote_log_path).trim()
+          : isAttach
+            ? null
+            : `/tmp/dev-bridge-${jobId}.log`;
+      } else if (isAttach) {
+        logPath = log_path ? assertReadableLocalLog(log_path, config) : null;
+      } else {
+        logPath = path.join(jobsDir, `${jobId}.log`);
+      }
 
       const planFile = plan_id && task_id ? findPlanFile(config.plansDir, plan_id, workdir) : null;
       const effectiveNotifyOs =
         notify_os !== undefined ? Boolean(notify_os) : Boolean(config.notifications?.os);
       const effectiveWebhook = resolveWebhookUrl(webhook_url, webhook_name);
+      const defaultPoll = isRemote ? 15 : 2;
+      const effectivePoll = Math.min(Math.max(Number(poll_interval_sec) || defaultPoll, 0.5), 120);
 
       const record = {
         id: jobId,
         name: name ? String(name).trim() : jobId,
         status: 'running',
+        attached: isAttach,
         host: targetHost,
         ...(resolvedFrom ? { alias_resolved_from: resolvedFrom } : {}),
         cwd: workdir,
-        command: normalizedCommand,
-        args: isRemote ? [] : (Array.isArray(args) ? args.map(String) : []),
-        env: isRemote ? {} : env,
+        command: isAttach ? `(attached pid ${attachPidNum})` : normalizedCommand,
+        args: isRemote || isAttach ? [] : (Array.isArray(args) ? args.map(String) : []),
+        env: isRemote || isAttach ? {} : env,
         log_path: logPath,
-        pid: null,
+        pid: isAttach ? attachPidNum : null,
         watcher_pid: null,
         pattern: pattern ? String(pattern) : null,
         pattern_matched_at: null,
+        max_runtime_sec: maxRuntime,
         plan_id: plan_id ? String(plan_id) : null,
         task_id: task_id ? String(task_id) : null,
         plan_file: planFile,
         notify_os: effectiveNotifyOs,
         webhook_url: effectiveWebhook,
-        poll_interval_sec: Math.min(Math.max(Number(poll_interval_sec) || 15, 2), 120),
+        poll_interval_sec: effectivePoll,
         extra_path: config.extraPath || [],
         started_at: new Date().toISOString(),
         finished_at: null,
@@ -311,7 +377,6 @@ export function createJobsModule(config) {
       });
       runner.unref();
 
-      // Brief settle wait so local pid (or fast crash) is captured before returning
       await new Promise((r) => setTimeout(r, isRemote ? 400 : 200));
       let current = record;
       try {
@@ -325,10 +390,12 @@ export function createJobsModule(config) {
         job_id: current.id,
         name: current.name,
         status: current.status,
+        attached: isAttach,
         host: current.host || 'local',
         ...(resolvedFrom ? { alias_resolved_from: resolvedFrom } : {}),
         pid: current.pid,
         log_path: current.log_path,
+        max_runtime_sec: maxRuntime,
         plan_linked: Boolean(planFile),
         notify_os: effectiveNotifyOs,
         webhook_configured: Boolean(effectiveWebhook),
@@ -354,6 +421,7 @@ export function createJobsModule(config) {
               job_id: j.id,
               name: j.name,
               status: j.status,
+              attached: Boolean(j.attached),
               host: j.host || 'local',
               cwd: j.cwd,
               pid: j.pid,
@@ -380,22 +448,23 @@ export function createJobsModule(config) {
       let liveTail = job.tail || '';
 
       if (!job.host) {
-        liveTail = readLocalLogTail(job.log_path, tailCount) || liveTail;
+        if (job.log_path) liveTail = readLocalLogTail(job.log_path, tailCount) || liveTail;
         if (job.status === 'running' && job.pid && !isLocalPidAlive(job.pid) && (!job.watcher_pid || !isLocalPidAlive(job.watcher_pid))) {
-          job.status = 'failed';
+          job.status = job.attached ? 'succeeded' : 'failed';
           job.finished_at = new Date().toISOString();
           job.elapsed_sec = Number(((Date.now() - Date.parse(job.started_at)) / 1000).toFixed(1));
           job.tail = liveTail;
+          job.planner_notified = job.planner_notified || appendPlannerNoteSync(job);
           atomicWriteJson(file, job);
         }
       } else if (job.status === 'running') {
-        const qLog = shellQuotePosix(job.log_path);
-        const qExit = shellQuotePosix(`${job.log_path}.exit`);
+        const qLog = job.log_path ? shellQuotePosix(job.log_path) : null;
+        const qExit = !job.attached && job.log_path ? shellQuotePosix(`${job.log_path}.exit`) : null;
         const cmd = [
-          `if [ -f ${qExit} ]; then echo "__EXIT__:$(cat ${qExit})"; fi`,
+          qExit ? `if [ -f ${qExit} ]; then echo "__EXIT__:$(cat ${qExit})"; fi` : '',
           job.pid ? `kill -0 ${job.pid} 2>/dev/null && echo "__ALIVE__" || echo "__DEAD__"` : '',
-          `echo "__TAIL__"`,
-          `if [ -f ${qLog} ]; then tail -n ${tailCount} -- ${qLog}; fi`,
+          qLog ? `echo "__TAIL__"` : '',
+          qLog ? `if [ -f ${qLog} ]; then tail -n ${tailCount} -- ${qLog}; fi` : '',
         ]
           .filter(Boolean)
           .join('; ');
@@ -409,12 +478,21 @@ export function createJobsModule(config) {
           const idx = out.indexOf('__TAIL__\n');
           if (idx >= 0) liveTail = redactSecrets(out.slice(idx + '__TAIL__\n'.length).trimEnd());
           const exitMatch = out.match(/__EXIT__:(-?\d+)/);
+          const isDead = out.includes('__DEAD__');
           if (exitMatch) {
             job.exit_code = Number(exitMatch[1]);
             job.status = job.exit_code === 0 ? 'succeeded' : 'failed';
             job.finished_at = new Date().toISOString();
             job.elapsed_sec = Number(((Date.now() - Date.parse(job.started_at)) / 1000).toFixed(1));
             job.tail = liveTail;
+            job.planner_notified = job.planner_notified || appendPlannerNoteSync(job);
+            atomicWriteJson(file, job);
+          } else if (isDead && (!job.watcher_pid || !isLocalPidAlive(job.watcher_pid))) {
+            job.status = job.attached ? 'succeeded' : 'failed';
+            job.finished_at = new Date().toISOString();
+            job.elapsed_sec = Number(((Date.now() - Date.parse(job.started_at)) / 1000).toFixed(1));
+            job.tail = liveTail;
+            job.planner_notified = job.planner_notified || appendPlannerNoteSync(job);
             atomicWriteJson(file, job);
           }
         }
@@ -425,11 +503,13 @@ export function createJobsModule(config) {
         job_id: job.id,
         name: job.name,
         status: job.status,
+        attached: Boolean(job.attached),
         host: job.host || 'local',
         cwd: job.cwd,
         command: [job.command, ...(job.args || [])].join(' '),
         pid: job.pid,
         exit_code: job.exit_code,
+        max_runtime_sec: job.max_runtime_sec ?? null,
         started_at: job.started_at,
         finished_at: job.finished_at,
         elapsed_sec: job.finished_at
@@ -459,9 +539,10 @@ export function createJobsModule(config) {
       if (job.host) {
         if (job.pid) {
           const sig = force ? '-9' : '-TERM';
+          const cmd = `pkill ${sig} -P ${job.pid} 2>/dev/null || true; kill ${sig} ${job.pid} 2>/dev/null || true`;
           await runProcess(
             'ssh',
-            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', job.host, `kill ${sig} ${job.pid} 2>/dev/null || true`],
+            ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', job.host, cmd],
             { timeoutMs: 15_000, extraPath: config.extraPath }
           );
         }
@@ -469,10 +550,15 @@ export function createJobsModule(config) {
         if (process.platform === 'win32') {
           await runProcess('taskkill', ['/PID', String(job.pid), '/T', '/F'], { timeoutMs: 5000 });
         } else {
+          const sig = force ? 'SIGKILL' : 'SIGTERM';
           try {
-            process.kill(job.pid, force ? 'SIGKILL' : 'SIGTERM');
+            process.kill(-job.pid, sig);
           } catch {
-            // already exited
+            try {
+              process.kill(job.pid, sig);
+            } catch {
+              // already exited
+            }
           }
         }
       }
