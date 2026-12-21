@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills 加载与长程任务执行的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.9.0）。
+面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills 加载与长程异步任务托管的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.11.1）。
 
 融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **内置 Chrome/Edge CDP 引擎** + **本地免弹窗工程桥接** + **多目录全局 Skills 加载**：
 - **零外部依赖**：无需 `npm install`，只要有 Node.js 18+ 即可直接启动；`ego-browser` / `lark-cli` / `cua-driver` / `colab` 均为**可选集成**，未安装不影响任何核心功能。
@@ -98,13 +98,14 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 | CLI 参数 | 对应环境变量 | 说明与默认值 |
 | --- | --- | --- |
 | `--roots <dir1,dir2>` | `DEV_BRIDGE_ROOTS` | 授权操作的工作区根目录（逗号分隔），其下所有项目自动生效 |
-| `--modules <list>` | `DEV_BRIDGE_MODULES` | 按需启用模块，默认全开 `git,runner,process,ssh,http,db,docker,planner,skills,ego,cdp` |
+| `--modules <list>` | `DEV_BRIDGE_MODULES` | 按需启用模块，默认全开 `git,runner,process,jobs,ssh,http,db,docker,planner,skills,ego,cdp` |
 | `--skills-dirs <d1,d2>` | `DEV_BRIDGE_SKILLS_DIRS` | 多目录全局 Skills（按优先级去重），默认 `~/.agents/skills,~/.codex/skills,~/.claude/skills,~/.gemini/skills,~/.grok/skills`（兼容 `--skills-dir`） |
 | `--config <path>` | `DEV_BRIDGE_CONFIG` | 热加载配置文件路径，默认 `~/.dev-bridge-mcp/config.json`（参考 `config.example.json`） |
 | `--ssh-hosts <h1,h2>` | `DEV_BRIDGE_SSH_HOSTS` | 可选 SSH Host 白名单 |
 | `--allow-bins <b1,b2>` | `DEV_BRIDGE_ALLOW_BINS` | 向 `cmd_exec` 额外追加允许的可执行文件名 |
 | `--audit-log <path>` | `DEV_BRIDGE_AUDIT_LOG` | 审计日志路径，默认 `~/.dev-bridge-mcp/audit.jsonl` |
 | — | `DEV_BRIDGE_PLANS_DIR` | 长程规划持久化目录，默认 `~/.dev-bridge-mcp/plans` |
+| — | `DEV_BRIDGE_JOBS_DIR` | 异步长任务账本与本地日志目录，默认 `~/.dev-bridge-mcp/jobs` |
 | — | `DEV_BRIDGE_CDP_PORT` | Chrome/Edge CDP 调试端口，默认 `9222` |
 | — | `DEV_BRIDGE_CDP_PROFILE_DIR` | Chrome/Edge CDP 独立持久化 Profile 目录，默认 `~/.dev-bridge-mcp/chrome-cdp-profile` |
 | — | `DEV_BRIDGE_EGO_PORT` | macOS 宿主机桥接监听端口，默认 `47891` |
@@ -133,11 +134,40 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 
 ---
 
+## 长任务与 AI 客户端实战最佳实践（Best Practices）
+
+### 1. 按耗时分层调度（短等 vs 长作业）
+
+| 任务耗时 | 推荐工具 | 核心用法 |
+| --- | --- | --- |
+| **1–5 分钟（短等待）** | `proc_wait` | 在当前回合内分段轮询（单次默认 `35s`、硬上限 `50s`，严格避开客户端 60s 单次超时红线）；未命中时返回 `ok: true, status: "pending"` 与最新日志尾部，模型无缝续调直至命中关键字或进程退出，**不提前结束回合** |
+| **5 分钟 ~ 数小时（长作业）** | `job_submit` / `job_status` / `job_cancel` | 脱离 MCP 与对话进程独立存活，状态与日志持久化至 `~/.dev-bridge-mcp/jobs/`；支持本机与 SSH 远端、`max_runtime_sec` 防卡死超时、`attach_pid` 接管已有进程、`plan_id`/`task_id` 完结自动回写，以及 OS 桌面通知 / 通用 Webhook（飞书、Slack、Discord、自建接口）完结推送 |
+| **不确定耗时** | `job_submit` + `proc_wait(job_id=...)` | 先用 `job_submit` 拿到 `job_id`，再顺手调一次 `proc_wait(job_id=...)` 盯 35–45 秒；若刚好完成则当场验收，未完成则直接结束回合等完结通知，后续跨会话随时 `job_status` 接棒 |
+
+### 2. 上下文压缩与跨轮次防“误判掉线”（推荐写入客户端全局记忆/指令）
+
+在支持延迟加载工具声明的 AI 客户端（如 Gemini App）中，**上下文压缩会清空历史中已展开的工具 Schema**，而后台定时任务（Scheduled Action）唤醒轮次也可能暂时未挂载本地 MCP。若模型在下一轮沿用了上一轮的“未挂载”结论而不重新探测，就会出现“其实已经恢复但模型以为掉线了”的假故障。
+
+建议直接将下面这段规则写入你的客户端全局记忆 / 系统偏好中：
+
+```text
+上下文压缩或跨轮次后，只要需要本地 MCP（如 dev-bridge-mcp），每轮必须第一时间先调用 retriever:expand_tools 实时拉起工具，严禁沿用上一轮的“未挂载/掉线”结论；仅当本轮实测返回 not-found 时才提示用户 @ 重挂，绝不降级到弹窗沙盒终端。
+```
+
+> **关于定时任务（Scheduled Actions）的架构建议**：由于云端/后台定时触发轮次经常不自动挂载本地 MCP，耗时超过 10 分钟的重任务更推荐采用 `job_submit` + `notifications.webhookUrl`（或由远端脚本将摘要推送至云端文档/仓库，再由定时任务读取验收），彻底解耦本地连接状态。
+
+### 3. 辨别权限弹窗 vs 动态安全确认弹窗
+
+- **普通工具权限卡**（带「始终允许 / Always allow」按钮）：首次调用或删除重加连接器后弹出，勾选一次即可后续免弹窗。
+- **动态防外泄确认卡**（如 Gemini App 的 `Let Gemini share info to complete your task?`，仅提供 `Don't allow` / `Allow`）：当对话跨数据源读取本地敏感内容并拼入第三方 MCP 写命令时由客户端风控触发，属于正常的人工把关机制，并非 MCP 异常，核对命令无误后点击 `Allow` 即可。
+
+---
+
 ## 实战踩坑与排查指南（Troubleshooting）
 
 | 踩坑现象 | 根因 | 解决方法 |
 | --- | --- | --- |
-| **升级 MCP 新增工具后，客户端看不到新工具** | 客户端缓存了 `tools/list`，普通重启不刷新清单 | 仅新增/改名工具时需删除旧 MCP 重新添加；若工具名未变（如 v1.6.x / v1.7.x / v1.8.0），直接重启客户端即可 |
+| **升级 MCP 新增工具或参数后，客户端看不到更新** | 客户端在创建自定义 MCP 时固化缓存了 `tools/list` Schema，普通重启或断开重连不刷新 | 仅改已有工具内部逻辑时重启客户端即可；**新增工具名或新增参数**时需在 Connected Apps 删除旧连接器并重新添加 |
 | **macOS 沙盒内直接跑 `ego-browser` / `lark-cli` / `colab` 报 XPC 或 Keychain 错误** | GUI 子进程受 macOS 沙盒隔离，无法访问桌面 XPC 或 Keychain | 在本机终端执行一次 `node bin/install-ego-bridge.mjs` 启动宿主机桥接，后续由 MCP 自动透传并支持 `POST /restart` 无弹窗自重启 |
 | **macOS 下 `gh` 报 `x509: OSStatus -26276` 或 HTTP 401** | 缺系统根证书或 Keychain Token 不可读 | 证书已自动注入；401 时在终端执行 `gh auth login -h github.com --insecure-storage` |
 | **Windows 11 上通过 SSH 跑多条命令用 `&&` 报错** | Windows 11 默认 OpenSSH 远程 Shell 常为 PowerShell 5.1（不支持 `&&`） | 远程 PowerShell 5.1 命令使用 `;` 作为语句分隔符 |
