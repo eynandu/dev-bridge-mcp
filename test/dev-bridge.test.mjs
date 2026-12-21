@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,6 +12,7 @@ import { createCdpModule, detectInstalledBrowsers } from '../src/tools/cdp.mjs';
 import { createDbModule } from '../src/tools/db.mjs';
 import { createEgoModule } from '../src/tools/ego.mjs';
 import { createGitModule } from '../src/tools/git.mjs';
+import { createJobsModule } from '../src/tools/jobs.mjs';
 import { createPlannerModule } from '../src/tools/planner.mjs';
 import { createProcessModule } from '../src/tools/process.mjs';
 import { createRunnerModule } from '../src/tools/runner.mjs';
@@ -20,7 +22,7 @@ import { createSshModule, resolveSshHostAlias } from '../src/tools/ssh.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, '../bin/dev-bridge-mcp.mjs');
 
-test('Stdio JSON-RPC: initialize & tools/list expose 44 tools all with destructiveHint=false', async () => {
+test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructiveHint=false', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-rpc-'));
   const child = spawn(process.execPath, [BIN_PATH, '--roots', tmp, '--audit-log', path.join(tmp, 'audit.jsonl')], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -61,9 +63,9 @@ test('Stdio JSON-RPC: initialize & tools/list expose 44 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.10.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.11.0');
   const tools = responses[1].result.tools;
-  assert.equal(tools.length, 44);
+  assert.equal(tools.length, 47);
   for (const tool of tools) {
     assert.equal(tool.annotations?.destructiveHint, false, `Tool ${tool.name} must set destructiveHint: false`);
   }
@@ -557,4 +559,98 @@ test('CDP module: detect local Chrome/Edge, auto-launch headless CDP, goto/eval/
   const stopped = await cdp.handlers.cdp_launch({ action: 'stop', port });
   assert.equal(stopped.ok, true);
   assert.equal(stopped.stopped, true);
+});
+
+test('Jobs module: persistent detached job_submit, webhook + planner callback, cross-session job_status, and job_cancel', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-jobs-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const receivedWebhooks = [];
+  const webhookServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c.toString('utf8'); });
+    req.on('end', () => {
+      try { receivedWebhooks.push(JSON.parse(body)); } catch { /* ignore */ }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise((resolve) => webhookServer.listen(0, '127.0.0.1', resolve));
+  const whPort = webhookServer.address().port;
+  t.after(() => webhookServer.close());
+  const webhookUrl = ['http', '://', '127.0.0.1', ':', whPort, '/hook'].join('');
+
+  const env = {
+    DEV_BRIDGE_PLANS_DIR: path.join(tmp, 'plans'),
+    DEV_BRIDGE_JOBS_DIR: path.join(tmp, 'jobs'),
+  };
+  const config = parseConfig(['--roots', tmp], env);
+  const planner = createPlannerModule(config);
+  const jobs = createJobsModule(config);
+
+  const plan = await planner.handlers.plan_create({
+    plan_id: 'long-build',
+    title: 'Long Build',
+    goal: 'Verify job completion links back to planner',
+    cwd: tmp,
+    tasks: [{ id: 'T1', title: 'Run nightly benchmark' }],
+  });
+  assert.equal(plan.ok, true);
+
+  const sub = await jobs.handlers.job_submit({
+    name: 'bench-job',
+    cwd: tmp,
+    command: 'node',
+    args: ['-e', 'console.log("step=1"); setTimeout(() => { console.log("BENCH_OK"); process.exit(0); }, 250);'],
+    pattern: 'BENCH_OK',
+    plan_id: 'long-build',
+    task_id: 'T1',
+    notify_os: false,
+    webhook_url: webhookUrl,
+  });
+  assert.equal(sub.ok, true);
+  assert.equal(sub.plan_linked, true);
+  assert.equal(sub.webhook_configured, true);
+
+  // Poll using a fresh Jobs module instance (simulating new session / MCP restart)
+  const freshJobs = createJobsModule(config);
+  let finalStatus = null;
+  for (let i = 0; i < 30; i++) {
+    const st = await freshJobs.handlers.job_status({ job_id: sub.job_id });
+    if (st.status !== 'running') {
+      finalStatus = st;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(finalStatus, 'Job should finish within 6s');
+  assert.equal(finalStatus.status, 'succeeded');
+  assert.equal(finalStatus.exit_code, 0);
+  assert.match(finalStatus.tail, /BENCH_OK/);
+  assert.ok(finalStatus.pattern_matched_at);
+  assert.equal(finalStatus.planner_notified, true);
+  assert.equal(receivedWebhooks.length, 1);
+  assert.equal(receivedWebhooks[0].job_id, sub.job_id);
+  assert.equal(receivedWebhooks[0].status, 'succeeded');
+
+  // Verify planner task received automatic completion note
+  const cp = await planner.handlers.plan_checkpoint({ plan_id: 'long-build', cwd: tmp });
+  assert.equal(cp.recent_notes.some((n) => n.text.includes(sub.job_id) && n.text.includes('succeeded')), true);
+
+  // Verify job_cancel terminates a long-running local job cleanly
+  const sleeper = await jobs.handlers.job_submit({
+    name: 'sleep-job',
+    cwd: tmp,
+    command: 'node',
+    args: ['-e', 'setInterval(() => {}, 1000);'],
+    notify_os: false,
+  });
+  assert.equal(sleeper.ok, true);
+  const cancelled = await freshJobs.handlers.job_cancel({ job_id: sleeper.job_id });
+  assert.equal(cancelled.ok, true);
+  assert.equal(cancelled.status, 'cancelled');
+
+  const listed = await freshJobs.handlers.job_status({ cwd: tmp });
+  assert.equal(listed.ok, true);
+  assert.equal(listed.count, 2);
 });

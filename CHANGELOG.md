@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-20
+
+### Added
+- **新增通用持久化异步长任务模块 `jobs`（`src/tools/jobs.mjs` + `bin/job-runner.mjs`，12 大模块共 47 个全量 `destructiveHint: false` 工具）**：
+  - 新增 3 个高度正交的通用工具：`job_submit`、`job_status`、`job_cancel`，面向 5 分钟 ~ 数小时的大型项目长任务（全量构建、E2E 套件、模型训练/评测、3D 渲染、数据迁移、远端 SSH 批量作业）。
+  - **脱离 MCP 与对话生命周期存活**：独立 detached `bin/job-runner.mjs` 托管本地与远端 SSH 作业，状态账本原子持久化至 `~/.dev-bridge-mcp/jobs/`，即使客户端重启、上下文压缩或切换全新会话依然可查、可管、可接棒。
+  - **可插拔完结回调与 `planner` 联动**：支持系统原生桌面通知（macOS / Linux）、通用 HTTP Webhook（自动适配飞书/Slack/Discord 与标准 JSON Webhook），以及绑定 `plan_id/task_id` 后完结自动回写时间戳进度备注到 `planner` DAG 任务。
+
 ## [1.10.0] - 2026-12-20
 
 ### Added

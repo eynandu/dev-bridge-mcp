@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ALL_MODULES = ['git', 'runner', 'process', 'ssh', 'http', 'db', 'docker', 'planner', 'skills', 'ego', 'cdp'];
+export const ALL_MODULES = ['git', 'runner', 'process', 'jobs', 'ssh', 'http', 'db', 'docker', 'planner', 'skills', 'ego', 'cdp'];
 
 export const DEFAULT_ALLOWED_BINS = [
   'node', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'tsx',
@@ -199,6 +199,15 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     env.DEV_BRIDGE_PLANS_DIR || fileConfig.plansDir || path.join(home, '.dev-bridge-mcp', 'plans')
   );
 
+  const jobsDir = safeRealpath(
+    env.DEV_BRIDGE_JOBS_DIR || fileConfig.jobsDir || path.join(home, '.dev-bridge-mcp', 'jobs')
+  );
+
+  const notifications =
+    fileConfig.notifications && typeof fileConfig.notifications === 'object'
+      ? fileConfig.notifications
+      : { os: false, webhookUrl: '', webhooks: {} };
+
   const cliSkillsList = splitList(cliSkillsDir);
   const envSkillsList = [
     ...splitList(env.DEV_BRIDGE_SKILLS_DIRS),
@@ -243,6 +252,8 @@ export function parseConfig(argv = process.argv.slice(2), env = process.env) {
     databases,
     auditLogPath,
     plansDir,
+    jobsDir,
+    notifications,
     skillsDir,
     skillsDirs,
     egoBridgePort,

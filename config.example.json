@@ -11,6 +11,12 @@
   ],
   "cdpPort": 9222,
   "cdpProfileDir": "~/.dev-bridge-mcp/chrome-cdp-profile",
+  "jobsDir": "~/.dev-bridge-mcp/jobs",
+  "notifications": {
+    "os": true,
+    "webhookUrl": "",
+    "webhooks": {}
+  },
   "envPathPrefix": [],
   "git": {
     "protectedBranches": ["main", "master", "production", "release"]

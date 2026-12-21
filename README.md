@@ -7,7 +7,7 @@
 融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **内置 Chrome/Edge CDP 引擎** + **本地免弹窗工程桥接** + **多目录全局 Skills 加载**：
 - **零外部依赖**：无需 `npm install`，只要有 Node.js 18+ 即可直接启动；`ego-browser` / `lark-cli` / `cua-driver` / `colab` 均为**可选集成**，未安装不影响任何核心功能。
 - **跨平台原生支持**：原生适配 **macOS（Apple Silicon / Intel）**、**Windows 11** 与 **Linux**（自动处理 `PATH` 分隔符、Windows `.cmd`/`.exe` 启动、`netstat`/`lsof` 端口检测、`taskkill` 进程树清理与盘符大小写归一化）。
-- **全量免弹窗标注**：11 大模块共 **44 个工具**均显式声明 `destructiveHint: false`。
+- **全量免弹窗标注**：12 大模块共 **47 个工具**均显式声明 `destructiveHint: false`。
 - **多项目零干扰隔离**：长程规划按项目绝对路径哈希分目录存储（`~/.dev-bridge-mcp/plans/<folder>-<hash>/`），不污染业务 Git。
 - **配置热加载**：修改 `~/.dev-bridge-mcp/config.json` 后**自动生效，无需重启客户端**。
 - **五道安全护栏**：`shell: false` 无命令拼接、防软链目录逃逸、保护分支防强推与高危命令/写 SQL 拦截、凭证隔离注入与输出脱敏、全量 `audit.jsonl` 审计日志。
@@ -112,7 +112,7 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 
 ---
 
-## 内置工具清单（11 大模块 · 44 个）
+## 内置工具清单（12 大模块 · 47 个）
 
 > **核心内置模块**（`cdp`、`skills`、`planner`、`git`、`runner`、`process`、`ssh`、`http`、`db`、`docker`）仅需 Node.js 18+ 即可开箱使用；**可选生态集成**（`ego-browser`、`lark-cli`、`cua-driver`、`colab`）按需安装，未装不影响核心功能。
 
@@ -125,6 +125,7 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 | `git` | 7 | `git_status_summary`、`git_commit`、`git_push`（保护分支防强推）、`git_pull`、`git_clone`、`git_branch_op`、`git_pr_create` |
 | `runner` | 5 | `env_doctor`、`workspace_discover`、`project_run_script`、`package_install`、`cmd_exec`（默认白名单含 `node`/`python3`/`uv`/`git`/`gh`/`docker`/`ego-browser`/`lark-cli`/`cua-driver`/`colab`） |
 | `process` | 6 | `proc_start`、`proc_logs`、`proc_stop`、`port_check`（macOS/Linux `lsof`，Windows `netstat`）、`proc_wait_port`、`proc_wait`（同回合本地/SSH 日志轮询、PID 退出监控与短等待） |
+| `jobs` | 3 | `job_submit`、`job_status`、`job_cancel`（跨会话持久化异步长任务托管、本地/SSH 通用监控、OS/Webhook 完结通知与 `planner` 自动回写） |
 | `ssh` | 3 | `ssh_list_hosts`、`ssh_exec`（`BatchMode=yes` + `-`/`_` 别名自动容错 + 危险命令拦截）、`ssh_sync` |
 | `http` | 3 | `http_list_services`、`http_request`（`env:`/`keychain:` 鉴权注入与脱敏）、`http_download`（原子落盘 + SHA-256 校验） |
 | `db` | 2 | `db_schema`、`db_query`（默认只读，硬拦截写操作与 DDL） |

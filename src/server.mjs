@@ -7,6 +7,7 @@ import { createDockerModule } from './tools/docker.mjs';
 import { createEgoModule } from './tools/ego.mjs';
 import { createGitModule } from './tools/git.mjs';
 import { createHttpModule } from './tools/http.mjs';
+import { createJobsModule } from './tools/jobs.mjs';
 import { createPlannerModule } from './tools/planner.mjs';
 import { createProcessModule } from './tools/process.mjs';
 import { createRunnerModule } from './tools/runner.mjs';
@@ -14,7 +15,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.10.0';
+const SERVER_VERSION = '1.11.0';
 
 let stdioGuardsInstalled = false;
 
@@ -69,6 +70,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
     git: createGitModule,
     runner: createRunnerModule,
     process: createProcessModule,
+    jobs: createJobsModule,
     ssh: createSshModule,
     http: createHttpModule,
     db: createDbModule,
