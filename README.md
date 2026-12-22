@@ -27,6 +27,80 @@ npm test
 
 ---
 
+## 架构与实现原理
+
+`dev-bridge-mcp` 同时支持 **Stdio（本地子进程）** 和 **Streamable HTTP + OAuth 2.0（远程 MCP）** 两种模式，底层共用同一套 12 模块、47 工具的 `ToolRegistry` 与五道安全护栏。针对新版仅开放远程 `Server URL` 的客户端（如新版 Gemini App、网页端、定时任务），通过 **本机回环 HTTP 服务 + Cloudflare Tunnel 反向加密隧道** 实现“**公网可连、本机零开端口**”。
+
+### 1. 远程 MCP 全链路架构图
+
+```mermaid
+flowchart LR
+  subgraph Cloud["云端 AI 客户端"]
+    G1["Gemini 桌面端 / 网页端"]
+    G2["Scheduled Actions (定时任务)"]
+  end
+
+  subgraph CF["Cloudflare 全球边缘网络"]
+    EDGE["Cloudflare Edge POP (自动 HTTPS / TLS 1.3)"]
+    WAF["可选: WAF 限速与访问规则"]
+  end
+
+  subgraph Local["个人电脑 (macOS / Linux / Windows，零公网端口)"]
+    CFD["cloudflared 守护进程 (主动出站 QUIC 隧道)"]
+    HTTP["dev-bridge-http.mjs (仅监听 127.0.0.1:47892)"]
+    GUARD["鉴权与五道护栏 (OAuth2 / 白名单 / 脱敏 / 审计)"]
+    TOOLS["12 大能力模块 (Git / SSH / Docker / CDP / Jobs / Skills)"]
+  end
+
+  G1 -->|"HTTPS POST /mcp"| EDGE
+  G2 -->|"HTTPS POST /mcp"| EDGE
+  EDGE --> WAF
+  WAF <-->|"出站加密隧道 (QUIC)"| CFD
+  CFD -->|"本机回环转发"| HTTP
+  HTTP --> GUARD
+  GUARD --> TOOLS
+```
+
+**为什么这样设计？**
+- **本机零公网暴露**：`dev-bridge-http.mjs` 只绑定 `127.0.0.1`，公网无法扫描或直连你的设备；由 `cloudflared` 从内网主动发起出站 QUIC 连接打通 Cloudflare 边缘节点。
+- **海外云端直连低延迟**：Gemini 云端后端就近接入 Cloudflare 边缘节点（无需经过国内中转服务器或自行维护备案/SSL 证书），实测含远端 SSH 往返延迟在 400–500ms 级别。
+- **跨端 & 定时任务原生可用**：相比容易在后台定时轮次掉线的本地 Stdio 进程，远程 HTTP MCP 让桌面端、网页端和定时任务都能稳定调用同一套本机工具。
+
+### 2. OAuth 2.0 鉴权与 Streamable HTTP 握手时序图
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Gemini 客户端
+  participant CF as Cloudflare Tunnel
+  participant S as dev-bridge-http.mjs (127.0.0.1:47892)
+
+  C->>CF: POST /mcp (未携带 Token)
+  CF->>S: 转发请求
+  S-->>C: 401 Unauthorized + WWW-Authenticate (指向 OAuth 发现地址)
+
+  C->>S: GET /.well-known/oauth-protected-resource
+  S-->>C: 返回 authorization_servers
+  C->>S: GET /.well-known/oauth-authorization-server
+  S-->>C: 返回 /oauth/authorize 与 /oauth/token 端点
+
+  C->>S: GET /oauth/authorize (client_id + PKCE code_challenge)
+  S-->>C: 302 Redirect 携带一次性 code
+  C->>S: POST /oauth/token (code + client_id + client_secret + code_verifier)
+  Note over S: crypto.timingSafeEqual 恒定时间校验密钥与 PKCE S256
+  S-->>C: 200 OK (签发 Bearer access_token)
+
+  C->>S: POST /mcp (Bearer Token, method=initialize)
+  S-->>C: 200 OK + Mcp-Session-Id
+  C->>S: POST /mcp (method=tools/list)
+  S-->>C: 返回 47 个工具 Schema (全量 destructiveHint=false)
+  C->>S: POST /mcp (method=tools/call)
+  Note over S: 执行白名单护栏 + 脱敏 + 写入 audit.jsonl
+  S-->>C: 返回结构化 JSON 结果
+```
+
+---
+
 ## 客户端集成配置
 
 ### 1. Gemini App（推荐：Remote MCP / Streamable HTTP + OAuth 2.0）
@@ -54,17 +128,22 @@ npm test
    - **Server URL**：`https://<your-tunnel>.trycloudflare.com/mcp`
    - 展开 **Advanced settings**，填入上面设定的 **Client ID** 与 **Client secret**，点击 **Next** 完成连接。
 
-#### 方式 B：生产级永久固定域名 + 开机后台常驻（Cloudflare Named Tunnel）
+#### 方式 B：生产级永久固定域名 + 开机后台常驻（Cloudflare Named Tunnel 完整教程）
 
-如果你在 Cloudflare 上有自己的托管域名，强烈建议配成永久子域名 + 系统后台自启（无需再开终端窗口，休眠唤醒自动重连）：
+如果你在 Cloudflare 上有自己的托管域名（假设为 `example.com`，可为每台设备规划独立子域名，如 `mcp-mac.example.com`、`mcp-win.example.com`），按下面 5 步即可做成**永久固定地址 + 开机静默自启 + 休眠唤醒自动重连**，完全无需再留终端窗口：
 
-1. **登录并创建命名隧道 + 绑定 DNS**：
+1. **安装 `cloudflared` 并生成强随机 OAuth 密钥**：
    ```bash
-   cloudflared tunnel login
-   cloudflared tunnel create dev-bridge-mac
-   cloudflared tunnel route dns dev-bridge-mac mcp-mac.example.com
+   brew install cloudflared
+   openssl rand -hex 24   # 复制输出的 48 位随机串作为你的 client_secret（建议加前缀如 dbm_）
    ```
-2. **创建 `~/.cloudflared/config.yml`**：
+2. **登录 Cloudflare、创建命名隧道并绑定 DNS**：
+   ```bash
+   cloudflared tunnel login                                    # 浏览器弹出一键授权所选域名
+   cloudflared tunnel create dev-bridge-mac                    # 记下输出的 Tunnel UUID
+   cloudflared tunnel route dns dev-bridge-mac mcp-mac.example.com     # 自动添加 CNAME 解析
+   ```
+3. **创建隧道配置文件 `~/.cloudflared/config.yml`**（替换 `<you>` 与 `<your-tunnel-uuid>`）：
    ```yaml
    tunnel: <your-tunnel-uuid>
    credentials-file: /Users/<you>/.cloudflared/<your-tunnel-uuid>.json
@@ -74,9 +153,71 @@ npm test
        service: http://127.0.0.1:47892
      - service: http_status:404
    ```
-3. **配置 macOS `LaunchAgent` 开机自启**（Linux 可改用 `systemd`，Windows 可用计划任务/NSSM）：
-   - 在 `~/Library/LaunchAgents/` 下分别创建 `dev-bridge-http` 与 `cloudflared` 两个 plist（`RunAtLoad=true`、`KeepAlive=true`，文件权限设为 `0600`），通过 `launchctl bootstrap gui/$(id -u) <plist>` 加载即可。
-   - 之后在 Gemini App 填入固定地址 `https://mcp-mac.example.com/mcp` 及强随机 `Client ID / Client secret`。
+4. **配置 macOS `LaunchAgent` 开机双守护**（Linux 可改用 `systemd --user`，Windows 可用计划任务/NSSM）：
+   - 先停掉此前手动调试的前台终端进程（避免占用 `47892` 端口）。
+   - 创建 **`~/Library/LaunchAgents/io.dev-bridge-mcp.http.plist`**（权限设为 `chmod 600`）：
+     ```xml
+     <?xml version="1.0" encoding="UTF-8"?>
+     <plist version="1.0">
+     <dict>
+       <key>Label</key><string>io.dev-bridge-mcp.http</string>
+       <key>ProgramArguments</key>
+       <array>
+         <string>/opt/homebrew/bin/node</string>
+         <string>/path/to/dev-bridge-mcp/bin/dev-bridge-http.mjs</string>
+         <string>--port</string><string>47892</string>
+         <string>--roots</string><string>/path/to/your/workspace</string>
+         <string>--ssh-hosts</string><string>your-host-1,your-host-2</string>
+         <string>--client-id</string><string>dev-bridge-mac</string>
+         <string>--client-secret</string><string>dbm_replace_with_your_openssl_secret</string>
+       </array>
+       <key>EnvironmentVariables</key>
+       <dict>
+         <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/&lt;you&gt;/.local/bin</string>
+         <key>HOME</key><string>/Users/&lt;you&gt;</string>
+       </dict>
+       <key>RunAtLoad</key><true/>
+       <key>KeepAlive</key><true/>
+       <key>StandardOutPath</key><string>/Users/&lt;you&gt;/.dev-bridge-mcp/http-server.log</string>
+       <key>StandardErrorPath</key><string>/Users/&lt;you&gt;/.dev-bridge-mcp/http-server.log</string>
+     </dict>
+     </plist>
+     ```
+   - 创建 **`~/Library/LaunchAgents/io.dev-bridge-mcp.cloudflared.plist`**（权限设为 `chmod 600`）：
+     ```xml
+     <?xml version="1.0" encoding="UTF-8"?>
+     <plist version="1.0">
+     <dict>
+       <key>Label</key><string>io.dev-bridge-mcp.cloudflared</string>
+       <key>ProgramArguments</key>
+       <array>
+         <string>/opt/homebrew/bin/cloudflared</string>
+         <string>tunnel</string>
+         <string>--config</string><string>/Users/&lt;you&gt;/.cloudflared/config.yml</string>
+         <string>--protocol</string><string>quic</string>
+         <string>run</string><string>dev-bridge-mac</string>
+       </array>
+       <key>RunAtLoad</key><true/>
+       <key>KeepAlive</key><true/>
+       <key>StandardOutPath</key><string>/Users/&lt;you&gt;/.dev-bridge-mcp/cloudflared.log</string>
+       <key>StandardErrorPath</key><string>/Users/&lt;you&gt;/.dev-bridge-mcp/cloudflared.log</string>
+     </dict>
+     </plist>
+     ```
+   - 加载并验证公网健康检查：
+     ```bash
+     chmod 600 ~/Library/LaunchAgents/io.dev-bridge-mcp.http.plist ~/Library/LaunchAgents/io.dev-bridge-mcp.cloudflared.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.dev-bridge-mcp.http.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.dev-bridge-mcp.cloudflared.plist
+     curl -s https://mcp-mac.example.com/health
+     # 预期返回: {"ok":true,"server":"dev-bridge-mcp","version":"1.12.0","transport":"streamable-http","tools":47,"auth_mode":"oauth2"}
+     ```
+5. **填入 Gemini App 与日常运维**：
+   - 在 **Settings → Connectors → `+ Custom`** 填入 **Server URL** `https://mcp-mac.example.com/mcp`，展开 **Advanced settings** 填入对应的 **Client ID** 和 **Client secret**，点击 **Next** 完成授权。
+   - **日常运维命令**：
+     - 查看运行状态：`launchctl list | grep dev-bridge`
+     - 查看日志：`tail -f ~/.dev-bridge-mcp/http-server.log ~/.dev-bridge-mcp/cloudflared.log`
+     - 一键下线断网：`launchctl bootout gui/$(id -u)/io.dev-bridge-mcp.cloudflared`
 
 > **远程模式安全说明**：本机服务仅绑定 `127.0.0.1` 不暴露任何公网端口；`/mcp` 强制 OAuth 2.0 Bearer Token 校验（`crypto.timingSafeEqual` 防时序攻击）；所有调用仍受 `allowedRoots`、`sshHostAllowlist`、危险命令/写 SQL 拦截与 `audit.jsonl` 审计日志约束。建议生成至少 192-bit 强随机 `client-secret`（如 `openssl rand -hex 24`），并可在 Cloudflare WAF 为 `/oauth/token` 附加限速规则。
 
@@ -219,6 +360,8 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 | **Windows 11 上通过 SSH 跑多条命令用 `&&` 报错** | Windows 11 默认 OpenSSH 远程 Shell 常为 PowerShell 5.1（不支持 `&&`） | 远程 PowerShell 5.1 命令使用 `;` 作为语句分隔符 |
 | **Windows 11 上使用 `ssh_sync` 或 `colab`** | Windows 默认不含 `rsync`；`google-colab-cli` 官方目前仅支持 Linux/macOS | `ssh_sync` 需安装 Git Bash/MSYS2 的 `rsync` 或改用 `scp`；Windows 上跑 `colab` 建议通过 WSL2 |
 | **读不到全局 skills 或 `~/.ssh/config`** | 未勾选 `Allow full file access` 或 `Command` 没写 `node` 绝对路径 | 勾选 `Allow full file access`，并确保 `Command` 使用 `node` 绝对路径 |
+| **OAuth 授权页报 `{"error":"invalid_client","error_description":"Unknown client_id"}`** | 旧前台调试进程仍占用 `47892` 端口，导致新 `LaunchAgent` 绑定端口失败，请求落到了旧 `client_id` 进程上 | 执行 `pkill -f dev-bridge-http.mjs` 清掉旧进程后重新 `launchctl bootstrap`，再回到客户端点 **Next** |
+| **`cloudflared` 启动提示 `TCP Connectivity ... port 7844 FAIL`** | 本地网络防火墙限制了出站 TCP 7844，但 UDP QUIC 通畅 | 只要日志中 `UDP Connectivity ... QUIC connection successful` 为 PASS 即可正常使用；在 `config.yml` 中显式写 `protocol: quic` 即可 |
 
 ---
 
