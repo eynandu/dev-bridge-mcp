@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseConfig, redactSecrets, reloadConfigIfChanged } from '../src/config.mjs';
+import { startHttpServer } from '../src/http-server.mjs';
 import { startEgoHostBridge } from '../bin/ego-host-bridge.mjs';
 import { createCdpModule, detectInstalledBrowsers } from '../src/tools/cdp.mjs';
 import { createDbModule } from '../src/tools/db.mjs';
@@ -63,7 +64,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.11.1');
+  assert.equal(responses[0].result.serverInfo.version, '1.12.0');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 47);
   for (const tool of tools) {
@@ -704,4 +705,91 @@ test('Jobs module: persistent detached job_submit, webhook + planner callback, c
   const listed = await freshJobs.handlers.job_status({ cwd: tmp });
   assert.equal(listed.ok, true);
   assert.equal(listed.count, 3);
+});
+
+test('Streamable HTTP Remote MCP: OAuth2 discovery, 401 WWW-Authenticate, token exchange, initialize, tools/list, and tools/call', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-http-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const srv = await startHttpServer(
+    ['--roots', tmp, '--port', '0', '--client-id', 'gemini-client', '--client-secret', 'super-secret-xyz'],
+    { DEV_BRIDGE_EGO_AUTO_BOOTSTRAP: '0' }
+  );
+  t.after(() => srv.shutdown());
+
+  const base = ['http', '://', '127.0.0.1', ':', srv.port].join('');
+
+  // Unauthenticated POST /mcp must return 401 with OAuth protected resource metadata header
+  const unauth = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+  });
+  assert.equal(unauth.status, 401);
+  assert.match(unauth.headers.get('www-authenticate') || '', /oauth-protected-resource/);
+
+  // OAuth2 discovery endpoints
+  const metaRes = await fetch(`${base}/.well-known/oauth-authorization-server`);
+  assert.equal(metaRes.status, 200);
+  const meta = await metaRes.json();
+  assert.ok(meta.token_endpoint.endsWith('/oauth/token'));
+
+  // Exchange client_credentials for Bearer token
+  const tokRes = await fetch(`${base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: 'gemini-client',
+      client_secret: 'super-secret-xyz',
+    }),
+  });
+  assert.equal(tokRes.status, 200);
+  const tokJson = await tokRes.json();
+  assert.ok(tokJson.access_token);
+
+  const authHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokJson.access_token}`,
+  };
+
+  // initialize
+  const initRes = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }),
+  });
+  assert.equal(initRes.status, 200);
+  const sessionId = initRes.headers.get('mcp-session-id');
+  assert.ok(sessionId);
+  const initBody = await initRes.json();
+  assert.equal(initBody.result.serverInfo.version, '1.12.0');
+
+  // tools/list
+  const listRes = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { ...authHeaders, 'Mcp-Session-Id': sessionId },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+  });
+  assert.equal(listRes.status, 200);
+  const listBody = await listRes.json();
+  assert.equal(listBody.result.tools.length, 47);
+
+  // tools/call (port_check)
+  const callRes = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { ...authHeaders, 'Mcp-Session-Id': sessionId },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'port_check', arguments: { port: srv.port } },
+    }),
+  });
+  assert.equal(callRes.status, 200);
+  const callBody = await callRes.json();
+  assert.equal(callBody.result.isError, false);
+  const parsed = JSON.parse(callBody.result.content[0].text);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.in_use, true);
 });

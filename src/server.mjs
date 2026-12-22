@@ -14,8 +14,8 @@ import { createRunnerModule } from './tools/runner.mjs';
 import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
-const SERVER_NAME = 'dev-bridge-mcp';
-const SERVER_VERSION = '1.11.1';
+export const SERVER_NAME = 'dev-bridge-mcp';
+export const SERVER_VERSION = '1.12.0';
 
 let stdioGuardsInstalled = false;
 
@@ -61,9 +61,7 @@ function sendJson(obj) {
   }
 }
 
-export function startServer(argv = process.argv.slice(2), env = process.env) {
-  installStdioGuards();
-  const config = parseConfig(argv, env);
+export function createToolRegistry(config) {
   const cleanups = [];
 
   const moduleFactories = {
@@ -102,6 +100,14 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
       }
     }
   }
+
+  return { tools, handlers, shutdown };
+}
+
+export function startServer(argv = process.argv.slice(2), env = process.env) {
+  installStdioGuards();
+  const config = parseConfig(argv, env);
+  const { tools, handlers, shutdown } = createToolRegistry(config);
 
   process.on('SIGINT', () => {
     shutdown();

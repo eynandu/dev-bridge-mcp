@@ -1,6 +1,6 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "description": "Zero-dependency cross-platform (macOS / Windows / Linux) local engineering, ops, Chrome/Edge CDP browser automation, multi-directory global skills, host-bridge & long-horizon planning MCP server.",
   "license": "MIT",
   "type": "module",
@@ -29,6 +29,7 @@
   ],
   "bin": {
     "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs",
+    "dev-bridge-mcp-http": "./bin/dev-bridge-http.mjs",
     "dev-bridge-ego-daemon": "./bin/ego-host-bridge.mjs",
     "dev-bridge-install-ego": "./bin/install-ego-bridge.mjs"
   },
@@ -37,6 +38,7 @@
   },
   "scripts": {
     "start": "node ./bin/dev-bridge-mcp.mjs",
+    "start:http": "node ./bin/dev-bridge-http.mjs",
     "ego-bridge": "node ./bin/ego-host-bridge.mjs",
     "install:ego-bridge": "node ./bin/install-ego-bridge.mjs",
     "test": "node --test ./test/dev-bridge.test.mjs"

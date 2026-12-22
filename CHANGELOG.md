@@ -4,6 +4,14 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-21
+
+### Added
+- **新增零依赖 Remote MCP（Streamable HTTP + OAuth 2.0）双模支持（`src/http-server.mjs` + `bin/dev-bridge-http.mjs`）**：
+  - 完整复用全部 12 大模块 **47 个工具**，直接适配仅支持 `Server URL` 远程连接的客户端（如新版 Gemini App Connectors）。
+  - 支持标准 MCP Streamable HTTP（`POST /mcp` JSON-RPC 2.0 单请求与批处理、`Mcp-Session-Id` 会话头、`GET /mcp` SSE 保活与健康检查、`DELETE /mcp` 会话关闭）。
+  - 内置三种安全鉴权模式：**高熵密钥路径/Bearer Token**（默认自动生成，防公网裸奔）、**OAuth 2.0（`--client-id` + `--client-secret`，完整提供 `/.well-known/oauth-*`、`/oauth/authorize` 与 `/oauth/token` 支持 PKCE 与 `client_credentials`）**，以及显式 `--no-auth` 临时联调模式。
+
 ## [1.11.1] - 2026-12-20
 
 ### Improved & Fixed
