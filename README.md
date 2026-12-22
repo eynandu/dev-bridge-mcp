@@ -2,10 +2,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills 加载与长程异步任务托管的**零依赖、开箱即用**本地工程桥接 MCP 服务（Node.js 18+ Stdio JSON-RPC 2.0，v1.11.1）。
+面向 **macOS / Windows 11 / Linux** 多项目日常研发、运维、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills 加载与长程异步任务托管的**零依赖、开箱即用**工程桥接 MCP 服务（Node.js 18+，支持 **Stdio JSON-RPC 2.0** 与 **Streamable HTTP + OAuth 2.0 远程 MCP**，v1.12.0）。
 
-融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **内置 Chrome/Edge CDP 引擎** + **本地免弹窗工程桥接** + **多目录全局 Skills 加载**：
+融合 **Superpowers 工作流纪律** + **Beads 依赖任务图** + **内置 Chrome/Edge CDP 引擎** + **本地/远程免弹窗工程桥接** + **多目录全局 Skills 加载**：
 - **零外部依赖**：无需 `npm install`，只要有 Node.js 18+ 即可直接启动；`ego-browser` / `lark-cli` / `cua-driver` / `colab` 均为**可选集成**，未安装不影响任何核心功能。
+- **双传输模式（Stdio + Streamable HTTP / OAuth 2.0）**：既支持 Claude Code / Cursor / Codex 等本地 Stdio 客户端，也内置零依赖 Streamable HTTP + OAuth 2.0 服务端（`bin/dev-bridge-http.mjs`），完美适配仅支持 Remote MCP `Server URL` 的新版 Gemini App、网页端与后台定时任务。
 - **跨平台原生支持**：原生适配 **macOS（Apple Silicon / Intel）**、**Windows 11** 与 **Linux**（自动处理 `PATH` 分隔符、Windows `.cmd`/`.exe` 启动、`netstat`/`lsof` 端口检测、`taskkill` 进程树清理与盘符大小写归一化）。
 - **全量免弹窗标注**：12 大模块共 **47 个工具**均显式声明 `destructiveHint: false`。
 - **多项目零干扰隔离**：长程规划按项目绝对路径哈希分目录存储（`~/.dev-bridge-mcp/plans/<folder>-<hash>/`），不污染业务 Git。
@@ -28,24 +29,63 @@ npm test
 
 ## 客户端集成配置
 
-### 1. Gemini App（macOS / Windows）
+### 1. Gemini App（推荐：Remote MCP / Streamable HTTP + OAuth 2.0）
 
-1. 点击左下角 **Settings（设置）** → **Personal Intelligence** → **Connected Apps → Manage**。
-2. 切到 **Connectors** 页签，点击右上角 **`+ Custom`**，保持选中 **`Local MCP`**。
-3. 填写参数（**Command 必须使用 `node` 绝对路径**）：
-   - **Name**：`dev-bridge-mcp`
-   - **Description**：`跨平台本地工程桥接 MCP（Git、终端、SSH、Docker、数据库、多目录 Skills、宿主机桥接与长程规划）`
-   - **Command（macOS Apple Silicon）**：
-     ```text
-     /opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/your/workspace
-     ```
-     > Intel Mac 请将 `/opt/homebrew/bin/node` 改为 `/usr/local/bin/node`。
-   - **Command（Windows 11）**：
-     ```text
-     "C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code
-     ```
-   - **务必勾选 `Allow full file access`**：否则无法读取全局 skills 目录、`~/.ssh/config` 与 `~/.dev-bridge-mcp/config.json`。
-4. **免弹窗权限设置**：连接完成后进入 `dev-bridge-mcp` 权限页，只读组默认「始终允许」；将「写入/删除」分组总开关改为 **「始终允许（Always allow）」** 即可实现日常零弹窗（也可单独将 `ssh_exec` / `git_push` 保留为「始终询问」）。
+新版 Gemini 桌面端/网页端在 **Connectors → `+ Custom`** 中统一采用远程 **Streamable HTTP MCP**（仅需 `Server URL` + 可选 OAuth 2.0 `Client ID / Client secret`）。通过本机运行 `dev-bridge-http.mjs` + Cloudflare Tunnel 即可零成本、免开公网端口安全接入。
+
+#### 方式 A：快速免费试连（Cloudflare Quick Tunnel，免账号/免域名）
+
+1. **终端 1：启动本机 Streamable HTTP MCP 服务端**（仅监听 `127.0.0.1`）：
+   ```bash
+   node /path/to/dev-bridge-mcp/bin/dev-bridge-http.mjs \
+     --port 47892 \
+     --roots /path/to/your/workspace \
+     --ssh-hosts your-host-1,your-host-2 \
+     --client-id dev-bridge \
+     --client-secret <your-strong-random-secret>
+   ```
+   > 也可省略 `--client-id`/`--client-secret`，服务端会自动生成一次性随机 **Secret Path Token**（`/mcp/<token>`），直接填进 `Server URL` 即可免配 OAuth。
+2. **终端 2：启动 Cloudflare 免费临时隧道**：
+   ```bash
+   brew install cloudflared
+   cloudflared tunnel --url http://127.0.0.1:47892
+   ```
+3. **填入 Gemini App**：打开 **Settings → Connectors → `+ Custom`**：
+   - **Server URL**：`https://<your-tunnel>.trycloudflare.com/mcp`
+   - 展开 **Advanced settings**，填入上面设定的 **Client ID** 与 **Client secret**，点击 **Next** 完成连接。
+
+#### 方式 B：生产级永久固定域名 + 开机后台常驻（Cloudflare Named Tunnel）
+
+如果你在 Cloudflare 上有自己的托管域名，强烈建议配成永久子域名 + 系统后台自启（无需再开终端窗口，休眠唤醒自动重连）：
+
+1. **登录并创建命名隧道 + 绑定 DNS**：
+   ```bash
+   cloudflared tunnel login
+   cloudflared tunnel create dev-bridge-mac
+   cloudflared tunnel route dns dev-bridge-mac mcp-mac.example.com
+   ```
+2. **创建 `~/.cloudflared/config.yml`**：
+   ```yaml
+   tunnel: <your-tunnel-uuid>
+   credentials-file: /Users/<you>/.cloudflared/<your-tunnel-uuid>.json
+   protocol: quic
+   ingress:
+     - hostname: mcp-mac.example.com
+       service: http://127.0.0.1:47892
+     - service: http_status:404
+   ```
+3. **配置 macOS `LaunchAgent` 开机自启**（Linux 可改用 `systemd`，Windows 可用计划任务/NSSM）：
+   - 在 `~/Library/LaunchAgents/` 下分别创建 `dev-bridge-http` 与 `cloudflared` 两个 plist（`RunAtLoad=true`、`KeepAlive=true`，文件权限设为 `0600`），通过 `launchctl bootstrap gui/$(id -u) <plist>` 加载即可。
+   - 之后在 Gemini App 填入固定地址 `https://mcp-mac.example.com/mcp` 及强随机 `Client ID / Client secret`。
+
+> **远程模式安全说明**：本机服务仅绑定 `127.0.0.1` 不暴露任何公网端口；`/mcp` 强制 OAuth 2.0 Bearer Token 校验（`crypto.timingSafeEqual` 防时序攻击）；所有调用仍受 `allowedRoots`、`sshHostAllowlist`、危险命令/写 SQL 拦截与 `audit.jsonl` 审计日志约束。建议生成至少 192-bit 强随机 `client-secret`（如 `openssl rand -hex 24`），并可在 Cloudflare WAF 为 `/oauth/token` 附加限速规则。
+
+#### 方式 C：旧版客户端 Local MCP（Stdio）
+
+若你的 Gemini 客户端仍保留 `Local MCP` 入口，可在 **Connectors → `+ Custom` → `Local MCP`** 中填写绝对路径命令并勾选 **`Allow full file access`**：
+- **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/your/workspace`（Intel Mac 改为 `/usr/local/bin/node`）
+- **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
+- **免弹窗权限设置**：连接完成后进入 `dev-bridge-mcp` 权限页，将「写入/删除」分组总开关改为 **「始终允许（Always allow）」** 即可实现日常零弹窗。
 
 ### 2. Claude Code / Cursor / Codex（JSON）
 
@@ -110,6 +150,12 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 | — | `DEV_BRIDGE_CDP_PROFILE_DIR` | Chrome/Edge CDP 独立持久化 Profile 目录，默认 `~/.dev-bridge-mcp/chrome-cdp-profile` |
 | — | `DEV_BRIDGE_EGO_PORT` | macOS 宿主机桥接监听端口，默认 `47891` |
 | — | `DEV_BRIDGE_EGO_AUTO_BOOTSTRAP` | 设为 `0` 可关闭启动时后台自动自举（默认仅在检测到已装可选 CLI 时才自举） |
+| `--host <addr>` | `DEV_BRIDGE_HTTP_HOST` | HTTP 远程模式监听地址，默认 `127.0.0.1` |
+| `--port <num>` | `DEV_BRIDGE_HTTP_PORT` | HTTP 远程模式监听端口，默认 `47892` |
+| `--client-id <id>` | `DEV_BRIDGE_OAUTH_CLIENT_ID` | HTTP 远程模式 OAuth 2.0 Client ID |
+| `--client-secret <sec>` | `DEV_BRIDGE_OAUTH_CLIENT_SECRET` | HTTP 远程模式 OAuth 2.0 Client Secret |
+| `--auth-token <tok>` | `DEV_BRIDGE_HTTP_TOKEN` | HTTP 远程模式静态 Bearer / Secret Path Token（未配 OAuth 时自动随机生成） |
+| `--no-auth` | `DEV_BRIDGE_HTTP_NO_AUTH` | 设为 `1` 关闭 HTTP 鉴权（仅限纯内网调试，公网隧道切勿启用） |
 
 ---
 
@@ -154,7 +200,7 @@ node /path/to/dev-bridge-mcp/bin/install-ego-bridge.mjs
 上下文压缩或跨轮次后，只要需要本地 MCP（如 dev-bridge-mcp），每轮必须第一时间先调用 retriever:expand_tools 实时拉起工具，严禁沿用上一轮的“未挂载/掉线”结论；仅当本轮实测返回 not-found 时才提示用户 @ 重挂，绝不降级到弹窗沙盒终端。
 ```
 
-> **关于定时任务（Scheduled Actions）的架构建议**：由于云端/后台定时触发轮次经常不自动挂载本地 MCP，耗时超过 10 分钟的重任务更推荐采用 `job_submit` + `notifications.webhookUrl`（或由远端脚本将摘要推送至云端文档/仓库，再由定时任务读取验收），彻底解耦本地连接状态。
+> **关于定时任务（Scheduled Actions）的架构建议**：使用本地 Stdio MCP 时，云端/后台定时触发轮次可能不自动挂载本地 MCP；升级为 **v1.12.0 Remote MCP（Streamable HTTP + 固定域名隧道）** 后，定时任务与网页/移动端均可直接调用本机工具。同时，超过 10 分钟的重任务仍推荐结合 `job_submit` + `notifications.webhookUrl` 实现完结主动推送。
 
 ### 3. 辨别权限弹窗 vs 动态安全确认弹窗
 
