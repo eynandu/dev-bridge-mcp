@@ -671,7 +671,17 @@ export function createCdpModule(config) {
         }
         if (tracked.via === 'host-bridge') {
           const bridgePort = config.egoBridgePort || 47891;
-          await callBridge(bridgePort, 'POST', '/stop-cdp', { cdpPort: port, pid: tracked.pid }, 5000);
+          const res = await callBridge(bridgePort, 'POST', '/stop-cdp', { cdpPort: port, pid: tracked.pid }, 5000);
+          if (!res.connected || !res.data?.ok) {
+            await killProcessTree(tracked.pid);
+          } else {
+            try {
+              process.kill(tracked.pid, 0);
+              await killProcessTree(tracked.pid);
+            } catch {
+              // already exited
+            }
+          }
         } else {
           await killProcessTree(tracked.pid);
         }

@@ -167,22 +167,32 @@ export function spawnCrossPlatform(cmd, args = [], options = {}) {
   return spawn(resolved, args, { ...options, env, shell: false });
 }
 
-export function killProcessTree(child, force = false) {
-  if (!child || !child.pid) return;
+export function killProcessTree(target, force = false) {
+  const isChildObj = Boolean(target && typeof target === 'object');
+  const pid = typeof target === 'number' ? target : isChildObj ? target.pid : null;
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return;
+
   if (IS_WIN) {
     try {
-      execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
     } catch {
       try {
-        child.kill();
+        if (isChildObj && typeof target.kill === 'function') target.kill();
+        else process.kill(pid);
       } catch {
         // ignore
       }
     }
     return;
   }
+
+  const sig = force ? 'SIGKILL' : 'SIGTERM';
   try {
-    child.kill(force ? 'SIGKILL' : 'SIGTERM');
+    if (isChildObj && typeof target.kill === 'function') {
+      target.kill(sig);
+    } else {
+      process.kill(pid, sig);
+    }
   } catch {
     // ignore
   }

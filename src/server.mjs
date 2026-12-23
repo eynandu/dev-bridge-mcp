@@ -109,15 +109,24 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
   const config = parseConfig(argv, env);
   const { tools, handlers, shutdown } = createToolRegistry(config);
 
-  process.on('SIGINT', () => {
+  let exiting = false;
+  function exitCleanly(reason) {
+    if (exiting) return;
+    exiting = true;
+    if (reason) log(reason);
     shutdown();
     process.exit(0);
-  });
-  process.on('SIGTERM', () => {
-    shutdown();
-    process.exit(0);
-  });
+  }
+
+  process.on('SIGINT', () => exitCleanly('SIGINT received; shutting down'));
+  process.on('SIGTERM', () => exitCleanly('SIGTERM received; shutting down'));
+  process.on('SIGHUP', () => exitCleanly('SIGHUP received; shutting down'));
   process.on('exit', shutdown);
+  process.stdout.on('error', (err) => {
+    if (err?.code === 'EPIPE') exitCleanly('stdout EPIPE (host closed pipe); exiting');
+  });
+  process.stdin.on('end', () => exitCleanly('stdin ended; exiting'));
+  process.stdin.on('error', () => exitCleanly('stdin error; exiting'));
 
   async function handleRequest(msg) {
     const { id, method, params } = msg;
@@ -219,8 +228,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
   });
 
   rl.on('close', () => {
-    log('stdin closed by host client; shutting down cleanly');
-    shutdown();
+    exitCleanly('stdin closed by host client; shutting down cleanly');
   });
 
   log(
