@@ -103,17 +103,24 @@ sequenceDiagram
 
 ## 客户端集成配置
 
-### 1. Gemini App（推荐：Remote MCP / Streamable HTTP + OAuth 2.0）
+### 1. Gemini App（同时支持 Remote MCP 与 Local MCP 双模式）
 
-新版 Gemini 桌面端/网页端在 **Connectors → `+ Custom`** 中统一采用远程 **Streamable HTTP MCP**（仅需 `Server URL` + 可选 OAuth 2.0 `Client ID / Client secret`）。内置的无状态 **HMAC-SHA256 OAuth 2.0 Token**（30 天有效）支持跨服务重启和主机重启，**重启电脑后无需重新授权**。
+Gemini App 现已同时支持 **Remote MCP（Streamable HTTP + OAuth 2.0）** 与 **Local MCP（Stdio）** 两种接入方式，底层共用同一套 12 模块、47 工具与五道安全护栏。你可以按使用场景**二选一**：
 
-#### 方式 A：生产级一键全自动配置（推荐 · 1–2 条命令，macOS / Windows 11 / Linux 通用）
+| 维度 | 模式一：Remote MCP（Streamable HTTP + OAuth 2.0） | 模式二：Local MCP（Stdio 本地子进程） |
+| --- | --- | --- |
+| **适用场景** | 跨端使用（桌面端 / 网页端 / 移动端）+ 后台定时任务（Scheduled Actions） | 仅在当前这台电脑的桌面 App 中使用，追求零配置最快上手 |
+| **依赖条件** | 需要 `cloudflared`（有 Cloudflare 域名可永久固定，无域名可用 Quick Tunnel） | **仅需 Node.js 18+**，完全离线/纯本机运行 |
+| **重启与持久化** | 三大守护进程开机自启 + 无状态 HMAC-SHA256 OAuth Token（重启电脑不掉授权） | 随 Gemini 桌面 App 自动拉起与退出 |
+| **推荐程度** | **主力 / 生产级推荐** | **新手尝鲜 / 单机纯本地推荐** |
 
-内置零依赖安装向导 `npm run setup:remote`（或 `dev-bridge-setup`），会自动完成：
-- 生成 192-bit 强随机 OAuth `client_secret`；
-- 登录 Cloudflare、创建命名隧道、自动绑定子域名 DNS、写入 `protocol: quic` 隧道配置；
-- 注册并启动系统级开机自启守护进程（**macOS** `LaunchAgent` 权限 `0600` / **Windows 11** 无黑窗 `.vbs` + 计划任务 `ONLOGON` / **Linux** `systemd --user`）；
-- 终端输出可直接复制进 Gemini 的 `Server URL`、`Client ID`、`Client Secret`。
+> **重要提示**：请根据需要**二选一**，**不要在 Gemini App 里同时开启同一个 `dev-bridge-mcp` 的本地和远程两个连接器**，否则 47 个同名工具会重复注册并干扰工具路由。
+
+---
+
+#### 模式一：Remote MCP（Streamable HTTP + OAuth 2.0，推荐主力）
+
+内置零依赖安装向导 `npm run setup:remote`（或 `dev-bridge-setup`），配合无状态 **HMAC-SHA256 OAuth 2.0 Token**（30 天有效，重启服务或重启电脑不掉授权），1–2 条命令即可配齐强随机密钥、Cloudflare Named Tunnel（`protocol: quic`）与系统级开机自启守护进程：
 
 **macOS（2 条命令）**：
 ```bash
@@ -136,30 +143,18 @@ npm run setup:remote -- --roots ~/code --domain <your-domain>
 ```
 > 自动写入 `~/.config/systemd/user/dev-bridge-http.service` 与 `dev-bridge-cloudflared.service` 并 `systemctl --user enable --now`。
 
-**也可以不带参数交互式运行**（一步步问答填完，留空域名则仅配置本机守护进程）：
+**交互式运行 & 三平台统一运维命令**：
 ```bash
-npm run setup:remote
-```
-
-**三平台统一日常运维命令**：
-```bash
+npm run setup:remote                # 不带参数交互式问答配置
 npm run setup:remote -- status      # 查看所有守护进程与 /health 状态
 npm run setup:remote -- restart     # 平滑重启后台服务（无状态 OAuth Token 不掉授权）
 npm run setup:remote -- uninstall   # 一键停止并卸载所有开机自启服务
 npm run setup:remote -- --dry-run   # 仅预览生成的配置文件，不修改系统
 ```
 
-执行完成后，打开 Gemini **Settings → Connectors → `+ Custom`**，把终端打印的 **Server URL**、**Client ID**、**Client secret** 复制进去点 **Next** 即可完成连接。
+执行完成后，打开 Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**，把终端打印的 **Server URL**、**Client ID**、**Client secret** 复制进去点 **Next** 即可完成连接。
 
-#### 方式 B：快速免费试连（Cloudflare Quick Tunnel，免账号/免域名）
-
-如果暂时没有托管域名，想 1 分钟先跑通体验：
-1. **终端 1：启动本机 Streamable HTTP MCP 服务端**（仅监听 `127.0.0.1`）：
-   ```bash
-   node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/your/workspace --client-id dev-bridge --client-secret <your-random-secret>
-   ```
-   > 也可省略 `--client-id`/`--client-secret`，服务端会自动生成一次性随机 **Secret Path Token**（`/mcp/<token>`），直接填进 `Server URL` 即可免配 OAuth。
-2. **终端 2：启动临时隧道**：`cloudflared tunnel --url` 指向本机 `47892` 端口，将输出的临时域名拼接 `/mcp` 填入 Gemini 即可。
+> **免域名快速试连（Cloudflare Quick Tunnel）**：若暂无域名，可先在终端 1 运行 `node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/workspace`（不传 `--client-id` 时自动生成随机 Secret Path `/mcp/<token>`），终端 2 运行 `cloudflared tunnel --url` 指向本机 `47892` 端口，将临时域名拼接 `/mcp/<token>` 填入 `Server URL` 即可 1 分钟体验。
 
 <details>
 <summary>高级参考：手动分步配置原理（macOS LaunchAgent / Windows 计划任务 / Cloudflare config.yml）</summary>
@@ -176,12 +171,29 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置文件，不修改
 
 > **远程模式安全说明**：本机服务仅绑定 `127.0.0.1` 不暴露任何公网端口；`/mcp` 强制 OAuth 2.0 Bearer Token 校验（HMAC-SHA256 无状态签名 + `crypto.timingSafeEqual` 防时序攻击）；所有调用仍受 `allowedRoots`、`sshHostAllowlist`、危险命令/写 SQL 拦截与 `audit.jsonl` 审计日志约束。建议在 Cloudflare WAF 为 `/oauth/token` 附加限速规则。
 
-#### 方式 C：旧版客户端 Local MCP（Stdio）
+---
 
-若你的 Gemini 客户端仍保留 `Local MCP` 入口，可在 **Connectors → `+ Custom` → `Local MCP`** 中填写绝对路径命令并勾选 **`Allow full file access`**：
-- **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/your/workspace`（Intel Mac 改为 `/usr/local/bin/node`）
-- **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
-- **免弹窗权限设置**：连接完成后进入 `dev-bridge-mcp` 权限页，将「写入/删除」分组总开关改为 **「始终允许（Always allow）」** 即可实现日常零弹窗。
+#### 模式二：Local MCP（Stdio，单机纯本地零配置）
+
+如果你只在当前电脑的 Gemini 桌面端使用、不想经过任何公网隧道，只需 30 秒即可完成纯本地接入：
+
+1. 打开 Gemini App **Settings → Connectors → `+ Custom` → `Local MCP`**。
+2. 填入对应系统的启动命令（务必使用 `node` 绝对路径）并勾选 **`Allow full file access`**：
+   - **macOS（Apple Silicon）**：
+     ```bash
+     /opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/your/workspace
+     ```
+     > Intel Mac 请将 `/opt/homebrew/bin/node` 改为 `/usr/local/bin/node`；如需限制 SSH 目标主机，可追加 `--ssh-hosts host1,host2`。
+   - **Windows 11**：
+     ```powershell
+     "C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code
+     ```
+   - **Linux**：
+     ```bash
+     /usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code
+     ```
+3. **免弹窗权限设置**：连接完成后进入 `dev-bridge-mcp` 权限页，将「写入/删除」分组总开关改为 **「始终允许（Always allow）」** 即可实现日常零弹窗。
+4. **（仅 macOS 可选）**：若在本地沙盒模式下需要调用 `ego-browser` / `lark-cli` / `colab`，在终端执行一次 `npm run install:ego-bridge` 安装宿主机桥接即可（Windows 无需此步）。
 
 ### 2. Claude Code / Cursor / Codex（JSON）
 
