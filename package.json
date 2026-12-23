@@ -30,6 +30,7 @@
   "bin": {
     "dev-bridge-mcp": "./bin/dev-bridge-mcp.mjs",
     "dev-bridge-mcp-http": "./bin/dev-bridge-http.mjs",
+    "dev-bridge-setup": "./bin/setup-remote.mjs",
     "dev-bridge-ego-daemon": "./bin/ego-host-bridge.mjs",
     "dev-bridge-install-ego": "./bin/install-ego-bridge.mjs"
   },
@@ -39,6 +40,7 @@
   "scripts": {
     "start": "node ./bin/dev-bridge-mcp.mjs",
     "start:http": "node ./bin/dev-bridge-http.mjs",
+    "setup:remote": "node ./bin/setup-remote.mjs",
     "ego-bridge": "node ./bin/ego-host-bridge.mjs",
     "install:ego-bridge": "node ./bin/install-ego-bridge.mjs",
     "test": "node --test ./test/dev-bridge.test.mjs"

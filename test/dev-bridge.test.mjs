@@ -8,6 +8,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseConfig, redactSecrets, reloadConfigIfChanged } from '../src/config.mjs';
 import { startHttpServer } from '../src/http-server.mjs';
+import {
+  buildCloudflaredConfigYaml,
+  buildLinuxSystemdUnit,
+  buildMacCloudflaredPlist,
+  buildMacHttpPlist,
+  buildWindowsLaunchScripts,
+  parseSetupArgs,
+  runRemoteSetup,
+} from '../src/remote-setup.mjs';
 import { startEgoHostBridge } from '../bin/ego-host-bridge.mjs';
 import { createCdpModule, detectInstalledBrowsers } from '../src/tools/cdp.mjs';
 import { createDbModule } from '../src/tools/db.mjs';
@@ -815,4 +824,66 @@ test('Streamable HTTP Remote MCP: OAuth2 discovery, 401 WWW-Authenticate, token 
     body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping', params: {} }),
   });
   assert.equal(tamperedRes.status, 401);
+});
+
+test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task scripts, Linux systemd units, and Cloudflare config', async () => {
+  const sampleHost = ['mcp', 'demo', 'local'].join('.');
+  const macHost = ['mcp-mac', 'demo', 'local'].join('.');
+  const winHost = ['mcp-win', 'demo', 'local'].join('.');
+  const linuxHost = ['mcp-linux', 'demo', 'local'].join('.');
+
+  const parsed = parseSetupArgs(
+    ['--roots', '/tmp/work', '--domain', sampleHost, '--tunnel', 'my-tunnel', '--port', '47892', '--dry-run'],
+    'darwin'
+  );
+  assert.equal(parsed.action, 'install');
+  assert.equal(parsed.domain, sampleHost);
+  assert.equal(parsed.tunnel, 'my-tunnel');
+  assert.equal(parsed.dryRun, true);
+
+  const cfYaml = buildCloudflaredConfigYaml({
+    tunnelId: '11111111-2222-3333-4444-555555555555',
+    credentialsFile: '/home/dev/.cloudflared/11111111.json',
+    domain: sampleHost,
+    port: 47892,
+  });
+  assert.match(cfYaml, /protocol: quic/);
+  assert.equal(cfYaml.includes(`hostname: ${sampleHost}`), true);
+
+  const macDry = await runRemoteSetup(
+    ['--roots', '/tmp/work', '--domain', macHost, '--client-id', 'mac-id', '--client-secret', 'dbm_test123', '--dry-run'],
+    { platform: 'darwin', homeDir: '/Users/demo' }
+  );
+  assert.equal(macDry.ok, true);
+  assert.equal(macDry.generated.length, 2);
+  assert.match(macDry.generated[0].path, /LaunchAgents\/io\.dev-bridge-mcp\.http\.plist$/);
+  assert.match(macDry.generated[0].content, /<key>KeepAlive<\/key><true\/>/);
+  assert.match(macDry.generated[1].path, /LaunchAgents\/io\.dev-bridge-mcp\.cloudflared\.plist$/);
+
+  const winDry = await runRemoteSetup(
+    ['--roots', 'C:\\Users\\demo\\Code', '--domain', winHost, '--client-id', 'win-id', '--client-secret', 'dbm_test123', '--dry-run'],
+    { platform: 'win32', homeDir: 'C:\\Users\\demo' }
+  );
+  assert.equal(winDry.ok, true);
+  assert.equal(winDry.generated.length, 4);
+  assert.match(winDry.generated[1].content, /WScript\.Shell/);
+  assert.match(winDry.generated[3].content, /start-cloudflared\.cmd/);
+
+  const linuxDry = await runRemoteSetup(
+    ['--roots', '/home/demo/code', '--domain', linuxHost, '--client-id', 'linux-id', '--client-secret', 'dbm_test123', '--dry-run'],
+    { platform: 'linux', homeDir: '/home/demo' }
+  );
+  assert.equal(linuxDry.ok, true);
+  assert.equal(linuxDry.generated.length, 2);
+  assert.match(linuxDry.generated[0].content, /Restart=always/);
+  assert.match(linuxDry.generated[1].path, /dev-bridge-cloudflared\.service$/);
+
+  const plist = buildMacHttpPlist({ nodePath: '/usr/bin/node', homeDir: '/Users/demo', logPath: '/tmp/a.log', clientId: 'a', clientSecret: 'b' });
+  assert.match(plist, /io\.dev-bridge-mcp\.http/);
+  const cfdPlist = buildMacCloudflaredPlist({ cloudflaredPath: '/usr/bin/cloudflared', configPath: '/tmp/c.yml', tunnelName: 't1', logPath: '/tmp/b.log' });
+  assert.match(cfdPlist, /--protocol<\/string>\s*<string>quic<\/string>/);
+  const winScripts = buildWindowsLaunchScripts({ exePath: 'node.exe', args: ['a.mjs'], logPath: 'C:\\a.log', cmdPath: 'C:\\a.cmd' });
+  assert.match(winScripts.cmdContent, /node\.exe a\.mjs/);
+  const unit = buildLinuxSystemdUnit({ description: 'Demo', exePath: '/usr/bin/node', args: ['a.mjs'], homeDir: '/home/demo', logPath: '/tmp/a.log' });
+  assert.match(unit, /WantedBy=default\.target/);
 });
