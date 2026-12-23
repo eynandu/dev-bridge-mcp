@@ -792,4 +792,27 @@ test('Streamable HTTP Remote MCP: OAuth2 discovery, 401 WWW-Authenticate, token 
   const parsed = JSON.parse(callBody.result.content[0].text);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.in_use, true);
+
+  // Stateless HMAC token persistence: a brand-new server instance with the same client_id/secret
+  // must accept the previously issued access_token without re-authentication
+  const restartedSrv = await startHttpServer(
+    ['--roots', tmp, '--port', '0', '--client-id', 'gemini-client', '--client-secret', 'super-secret-xyz'],
+    { DEV_BRIDGE_EGO_AUTO_BOOTSTRAP: '0' }
+  );
+  t.after(() => restartedSrv.shutdown());
+  const base2 = ['http', '://', '127.0.0.1', ':', restartedSrv.port].join('');
+
+  const persistRes = await fetch(`${base2}/mcp`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'ping', params: {} }),
+  });
+  assert.equal(persistRes.status, 200);
+
+  const tamperedRes = await fetch(`${base2}/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokJson.access_token}x` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping', params: {} }),
+  });
+  assert.equal(tamperedRes.status, 401);
 });

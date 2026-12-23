@@ -79,6 +79,34 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(body);
 }
 
+const OAUTH_ACCESS_TTL_SEC = 86400 * 30;
+const OAUTH_REFRESH_TTL_SEC = 86400 * 180;
+
+function signStatelessToken(payloadObj, secret) {
+  const payload = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `dbm1.${payload}.${sig}`;
+}
+
+function verifyStatelessToken(token, secret, expectedClientId, expectedType = 'access') {
+  if (!token || !secret || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'dbm1') return false;
+  const [, payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  if (!timingSafeStrEqual(sig, expectedSig)) return false;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data || typeof data !== 'object') return false;
+    if (expectedType && data.typ !== expectedType) return false;
+    if (expectedClientId && !timingSafeStrEqual(data.cid, expectedClientId)) return false;
+    if (typeof data.exp !== 'number' || data.exp <= Math.floor(Date.now() / 1000)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function startHttpServer(argv = process.argv.slice(2), env = process.env) {
   const config = parseConfig(argv, env);
   const httpOpts = parseHttpArgs(argv, env);
@@ -95,6 +123,14 @@ export async function startHttpServer(argv = process.argv.slice(2), env = proces
     const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
     if (bearer && issuedTokens.has(bearer)) return true;
+    if (
+      bearer &&
+      httpOpts.clientId &&
+      httpOpts.clientSecret &&
+      verifyStatelessToken(bearer, httpOpts.clientSecret, httpOpts.clientId, 'access')
+    ) {
+      return true;
+    }
     if (httpOpts.authToken) {
       if (bearer && timingSafeStrEqual(bearer, httpOpts.authToken)) return true;
       const queryTok = urlObj.searchParams.get('token') || '';
@@ -293,13 +329,39 @@ export async function startHttpServer(argv = process.argv.slice(2), env = proces
         }
       }
 
-      const accessToken = crypto.randomBytes(32).toString('hex');
-      const refreshToken = crypto.randomBytes(32).toString('hex');
+      if (grantType === 'refresh_token' && params.refresh_token && String(params.refresh_token).startsWith('dbm1.')) {
+        if (!verifyStatelessToken(params.refresh_token, httpOpts.clientSecret, httpOpts.clientId, 'refresh')) {
+          sendJson(res, 400, { error: 'invalid_grant', error_description: 'Invalid or expired refresh_token' });
+          return;
+        }
+      }
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const accessToken = signStatelessToken(
+        {
+          cid: httpOpts.clientId,
+          typ: 'access',
+          iat: nowSec,
+          exp: nowSec + OAUTH_ACCESS_TTL_SEC,
+          jti: crypto.randomBytes(12).toString('hex'),
+        },
+        httpOpts.clientSecret
+      );
+      const refreshToken = signStatelessToken(
+        {
+          cid: httpOpts.clientId,
+          typ: 'refresh',
+          iat: nowSec,
+          exp: nowSec + OAUTH_REFRESH_TTL_SEC,
+          jti: crypto.randomBytes(12).toString('hex'),
+        },
+        httpOpts.clientSecret
+      );
       issuedTokens.add(accessToken);
       sendJson(res, 200, {
         access_token: accessToken,
         token_type: 'Bearer',
-        expires_in: 86400 * 30,
+        expires_in: OAUTH_ACCESS_TTL_SEC,
         refresh_token: refreshToken,
       });
       return;
