@@ -5,7 +5,9 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A zero-dependency, cross-platform (**macOS / Windows 11 / Linux**) local engineering & ops MCP server (v1.13.0) built specifically for **Gemini App**. Supports both **Cloud MCP** (Streamable HTTP + Stateless OAuth 2.0) and **Local MCP** (Stdio), shipping **12 modules / 47 tools** with `destructiveHint: false` and five built-in security guardrails ([`SECURITY.md`](./SECURITY.md)).
+**Give Gemini App real access to your local dev environment — without sandbox walls or constant approval popups.**
+
+Connect your Mac, Windows 11, or Linux machine so Gemini can directly use your Git, SSH, Docker, local databases, global Skills, multi-project folders, and fast browser/desktop automation. Zero external dependencies, works offline (**Local MCP**) or remotely (**Cloud MCP** — callable from Web, Mobile, and Scheduled Actions while your PC is online), with five built-in safety guardrails ([`SECURITY.md`](./SECURITY.md)).
 
 ---
 

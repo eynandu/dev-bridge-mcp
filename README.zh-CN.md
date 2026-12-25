@@ -5,7 +5,9 @@
 
 [English](./README.md) | **简体中文**
 
-专为 **Gemini App** 打造的零外部依赖、跨平台（macOS / Windows 11 / Linux）本地工程与运维 MCP 服务器（v1.13.0）。同时支持 **Cloud MCP**（Streamable HTTP + 无状态 OAuth 2.0）与 **Local MCP**（Stdio），内置 **12 大模块 / 47 个工具**，全量声明 `destructiveHint: false` 并内置五道安全护栏（[`SECURITY.md`](./SECURITY.md)）。
+**让 Gemini App 真正连上你的本机开发环境，告别沙箱限制和反复弹窗。**
+
+装上它之后，Gemini 可以直接用你电脑里的 Git、SSH、Docker、本地数据库、全局 Skills、跨项目文件夹，以及更高效的浏览器和桌面应用控制——支持 macOS / Windows 11 / Linux，零依赖安装，既能纯本地离线用，也能远程连（网页、手机和定时任务也能调用你开机中的电脑），并内置五道安全边界（[`SECURITY.md`](./SECURITY.md)）。
 
 ---
 
