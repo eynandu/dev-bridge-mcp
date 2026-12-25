@@ -17,7 +17,7 @@ Gemini App's built-in local environment is heavily sandboxed by design, which cr
 | --- | --- |
 | **Network & loopback blocked by default** (repeated approval prompts for `git push`, `ssh`, `docker`, `curl`, package installs) | Runs allowlisted dev tools directly on your host with full network/loopback access and zero repetitive popups |
 | **Isolated sandbox `$HOME`** (cannot read `~/.ssh/config`, SSH keys, Git/`gh` auth, or global skills) | Reuses your real local SSH keys, Git credentials, `gh`/`glab` auth, local databases, and `~/.agents` / `.claude` / `.codex` skills |
-| **Connected folders are scoped per-folder** | **Cross-directory access**: allow multiple project/data directories at once via `--roots` or hot-reloaded `allowedRoots` in `config.json` (while still blocking paths outside the allowlist) |
+| **Connected folders are scoped per-folder** | **Cross-project workspace access**: `--roots` applies recursively to all subdirectories — point it to your parent workspace folder (e.g. `~/Code`) so working in `project-a` can seamlessly access sibling projects like `project-b` (while still blocking everything outside the root) |
 | **Built-in Computer Use is slow & limited for browser/OS apps** | Supports built-in Chrome/Edge **CDP** and **ego-browser (ego-lite)** for direct protocol-level browser automation (far faster than screenshot-based Computer Use), plus native **`cua-driver`** allowlist support to control installed third-party and built-in OS apps |
 | **Long-running commands time out in a single turn** | Background process & async job helpers (`proc_wait`, `job_submit`, `job_status`) let you detach heavy commands and poll logs/exit status on demand |
 | **Local MCP only works on the current desktop** | **Cloud MCP** mode exposes your machine via Cloudflare Tunnel + stateless OAuth 2.0 so Gemini Desktop, Web, Mobile, and Scheduled Actions can all call it |
@@ -176,7 +176,7 @@ Both `npm run setup:remote -- <flags>` (note the `--` required by `npm`) and loc
 
 | Parameter | Applies To | Default | Purpose |
 | --- | --- | --- | --- |
-| `--roots <dir1,dir2>` | Remote & Local | `~` (setup) / `cwd`, `~/Code`, `~/Projects` | Allowed workspace root directories (comma-separated); paths outside are blocked |
+| `--roots <dir1,dir2>` | Remote & Local | `~` (setup) / `cwd`, `~/Code`, `~/Projects` | Allowed workspace root directories (comma-separated, **recursive to all subdirectories**); paths outside are blocked |
 | `--domain <hostname>` | `setup:remote` | None (local-only) | Cloudflare custom domain; auto-creates/reuses Named Tunnel & DNS route |
 | `--port <num>` | Remote | `47892` | Local loopback HTTP port (`127.0.0.1` only) |
 | `--client-id` / `--client-secret` | Remote | `dev-bridge-<os>` / auto `dbm_...` | OAuth 2.0 credentials & stateless HMAC-SHA256 token signing key |
@@ -184,6 +184,8 @@ Both `npm run setup:remote -- <flags>` (note the `--` required by `npm`) and loc
 | `--modules <m1,m2>` | Remote & Local | All 12 modules | Enable only a subset of modules (e.g. `git,runner,ssh,cdp`) |
 | `--config <path>` | Remote & Local | `~/.dev-bridge-mcp/config.json` | Hot-reloaded JSON config (edit without restarting MCP) |
 | `--with-ego` | `setup:remote` (macOS) | `false` | Also install `ego-host-bridge` LaunchAgent for sandboxed CLIs |
+
+> **Recommended `--roots` layout**: Keep your repositories under one parent directory (e.g. `~/Code` containing `project-a/`, `project-b/`, `shared-data/`) and pass `--roots ~/Code`. Because authorization is recursive, all sibling and nested projects can access each other through MCP even when Gemini App is only focused on a single project folder.
 
 Precedence: `CLI flags > Environment variables > ~/.dev-bridge-mcp/config.json > Defaults`. See [`docs/TOOLS.md`](./docs/TOOLS.md) for the complete list of all flags and environment variables.
 

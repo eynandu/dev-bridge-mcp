@@ -17,7 +17,7 @@ Gemini App 桌面端自带的本地环境出于安全沙箱设计，在实际工
 | --- | --- |
 | **默认阻断网络与回环访问**（执行 `git push`、`ssh`、`docker`、`curl`、装包频繁弹授权框） | 在宿主机直接运行白名单开发命令，完整支持网络与本机端口，日常免重复弹窗 |
 | **隔离的沙箱 `$HOME`**（读不到本机 `~/.ssh/config`、SSH 密钥、Git/`gh` 登录态与全局 Skills） | 原生复用本机 SSH 密钥、Git/GitHub CLI 凭证、本地数据库以及 `~/.agents` / `.claude` / `.codex` 技能库 |
-| **原生文件夹连接按单目录隔离** | **支持跨目录访问**：通过 `--roots` 或热重载的 `config.json`（`allowedRoots`）一次放行多个项目与数据目录，在项目 A 中直接读写/对比项目 B 数据，同时严格拦截白名单外路径 |
+| **原生文件夹连接按单目录隔离** | **支持跨项目目录互通**：`--roots` 对其下所有二级及子目录递归生效——只需指定存放多个项目的公共父目录（如 `~/Code`），在 `project-a` 中就能直接访问 `project-b` 的代码与数据，同时严格拦截根目录外路径 |
 | **自带 Computer Use 效率偏低，且对系统自带软件受限** | 支持内置 Chrome/Edge **CDP** 与 **ego-browser（ego-lite）** 协议层直连浏览器（效率与稳定性远高于截屏点击式 Computer Use）；同时原生放行 **`cua-driver`** 操控本机已安装的各类第三方及系统自带应用 |
 | **耗时命令在单轮对话中容易超时** | 提供后台进程与异步任务轮询工具（`proc_wait`、`job_submit`、`job_status`），把耗时命令丢进后台运行并按需查日志与退出码 |
 | **Local MCP 仅限当前桌面端使用** | **Cloud MCP** 模式通过 Cloudflare Tunnel + 无状态 OAuth 2.0 贯通桌面端、网页端、移动端与定时任务 |
@@ -176,7 +176,7 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 | 参数 | 适用模式 | 默认值 | 作用说明 |
 | --- | --- | --- | --- |
-| `--roots <目录1,目录2>` | 远程 & 本地 | `~`（向导）/ 当前目录与 `~/Code` | 允许读写和执行命令的工作区白名单（逗号分隔），越界路径自动拦截 |
+| `--roots <目录1,目录2>` | 远程 & 本地 | `~`（向导）/ 当前目录与 `~/Code` | 允许读写和执行命令的工作区白名单（逗号分隔，**对其下所有子目录递归生效**），越界路径自动拦截 |
 | `--domain <域名>` | `setup:remote` | 空（仅本地） | Cloudflare 自定义域名，自动创建/复用 Named Tunnel 并绑定 DNS |
 | `--port <端口>` | 远程 | `47892` | 本地 HTTP 监听端口（默认仅绑定 `127.0.0.1`） |
 | `--client-id` / `--client-secret` | 远程 | `dev-bridge-<os>` / 自动生成 `dbm_...` | OAuth 2.0 凭证与无状态 HMAC-SHA256 Token 签名密钥 |
@@ -184,6 +184,8 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 | `--modules <模块1,模块2>` | 远程 & 本地 | 全部 12 模块 | 按需启用子模块（如 `git,runner,ssh,cdp`），缩小工具面 |
 | `--config <路径>` | 远程 & 本地 | `~/.dev-bridge-mcp/config.json` | JSON 配置文件路径，修改后自动热重载、无需重启 MCP |
 | `--with-ego` | `setup:remote`（macOS） | `false` | 同时安装 `ego-host-bridge` 开机自启守护进程 |
+
+> **推荐的 `--roots` 用法**：建议把多个代码仓库或资料放在同一个父目录下（例如 `~/Code` 下包含 `project-a/`、`project-b/`、`shared-data/`），并将 `--roots` 设为该父目录（`--roots ~/Code`）。由于授权对其下所有二级及更深层子目录递归生效，即使 Gemini App 当前只聚焦在单个项目目录里，也能通过 MCP 直接跨项目互相读取和联动，同时把权限牢牢锁在父目录范围内。
 
 生效优先级：`命令行参数 > 环境变量 > ~/.dev-bridge-mcp/config.json > 内置默认值`。全部参数与环境变量详见 [`docs/TOOLS.md`](./docs/TOOLS.md)。
 
