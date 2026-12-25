@@ -5,19 +5,21 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A **zero-dependency, cross-platform (macOS / Windows 11 / Linux)** local engineering & ops MCP server (v1.13.0) supporting both **Local Stdio** and **Remote Streamable HTTP + Stateless OAuth 2.0**. Ships with **12 modules / 47 tools** (Git, SSH, Docker, read-only SQL, built-in Chrome/Edge CDP browser automation, multi-directory global skills, DAG planning, and detached async jobs) — all with `destructiveHint: false`.
+A **zero-dependency, cross-platform (macOS / Windows 11 / Linux)** local engineering & ops MCP server (v1.13.0) built specifically for **Gemini App**, supporting both **Cloud MCP (Streamable HTTP + Stateless OAuth 2.0)** and **Local MCP (Stdio)**. Ships with **12 modules / 47 tools** (Git, SSH, Docker, read-only SQL, built-in Chrome/Edge CDP & `ego-browser` / ego-lite, `cua-driver` desktop CLI bridge, multi-directory global skills, cross-directory workspace access, DAG planning, and background command tracking) — all with `destructiveHint: false`.
 
 ---
 
 ## Why dev-bridge-mcp? (Built for Gemini App)
 
-Gemini App's built-in local shell is heavily sandboxed by design, which creates four friction points for real engineering workflows:
+Gemini App's built-in local environment is heavily sandboxed by design, which creates six practical friction points for real engineering workflows:
 
 | Gemini App Limitation | What `dev-bridge-mcp` Unlocks |
 | --- | --- |
 | **Network & loopback blocked by default** (repeated approval prompts for `git push`, `ssh`, `docker`, `curl`, package installs) | Runs allowlisted dev tools directly on your host with full network/loopback access and zero repetitive popups |
-| **Isolated sandbox `$HOME`** (cannot read your `~/.ssh/config`, SSH keys, Git/GitHub CLI auth, or global skills) | Reuses your real local SSH keys, Git credentials, `gh`/`glab` auth, databases, and `~/.agents` / `.claude` / `.codex` skills |
-| **No persistent background tasks or browser session reuse** | Built-in detached multi-hour job runner (`job_submit`/`job_status`) and zero-dependency Chrome/Edge CDP automation |
+| **Isolated sandbox `$HOME`** (cannot read `~/.ssh/config`, SSH keys, Git/`gh` auth, or global skills) | Reuses your real local SSH keys, Git credentials, `gh`/`glab` auth, local databases, and `~/.agents` / `.claude` / `.codex` skills |
+| **Connected folders are scoped per-folder** | **Cross-directory access**: allow multiple project/data directories at once via `--roots` or hot-reloaded `allowedRoots` in `config.json` (while still blocking paths outside the allowlist) |
+| **Built-in Computer Use is slow & limited for browser/OS apps** | Supports built-in Chrome/Edge **CDP** and **ego-browser (ego-lite)** for direct protocol-level browser automation (far faster than screenshot-based Computer Use), plus native **`cua-driver`** allowlist support to control installed third-party and built-in OS apps |
+| **Long-running commands time out in a single turn** | Background process & async job helpers (`proc_wait`, `job_submit`, `job_status`) let you detach heavy commands and poll logs/exit status on demand |
 | **Local MCP only works on the current desktop** | **Cloud MCP** mode exposes your machine via Cloudflare Tunnel + stateless OAuth 2.0 so Gemini Desktop, Web, Mobile, and Scheduled Actions can all call it |
 
 All 47 tools enforce five built-in guardrails (`shell: false`, symlink-safe workspace confinement, protected-branch & destructive-command blocking, secret redaction, `audit.jsonl` — see [`SECURITY.md`](./SECURITY.md)).
@@ -25,9 +27,10 @@ All 47 tools enforce five built-in guardrails (`shell: false`, symlink-safe work
 ## Highlights
 
 - **Zero External Dependencies**: Pure Node.js >= 18 ESM — no `npm install` required.
-- **Dual Transport (Cloud MCP + Local MCP)**: Works with Gemini App (Desktop, Web, Mobile, Scheduled Actions), Claude Code, Cursor, and Codex.
-- **Stateless HMAC-SHA256 OAuth 2.0**: Access tokens (30d) & refresh tokens (180d) survive server restarts and machine reboots with zero re-authorization.
-- **1–2 Command Cross-Platform Setup**: Built-in `npm run setup:remote` wizard configures Cloudflare Named Tunnel (`protocol: quic`) and OS auto-start daemons (macOS `LaunchAgent`, windowless Windows 11 Task Scheduler, Linux `systemd --user`).
+- **Built for Gemini App Dual Mode**: Supports both **Cloud MCP** (Desktop, Web, Mobile, Scheduled Actions) and **Local MCP** (offline desktop).
+- **High-Efficiency Browser & OS App Automation**: Built-in Chrome/Edge CDP, optional **ego-browser (ego-lite)** host-bridge, and native **`cua-driver`** allowlist support — much faster than visual Computer Use and capable of driving built-in OS apps.
+- **Cross-Directory Workspace Access**: Seamlessly access multiple project/data roots configured via `--roots` or hot-reloaded `~/.dev-bridge-mcp/config.json`.
+- **Stateless HMAC-SHA256 OAuth 2.0 & 1–2 Command Setup**: Access/refresh tokens survive restarts and reboots; `npm run setup:remote` configures Cloudflare Named Tunnel (`protocol: quic`) and OS auto-start daemons.
 
 ---
 
@@ -164,22 +167,6 @@ npm run setup:remote -- --dry-run   # Preview generated configs without modifyin
      - **Linux**: `/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
    - **Allow full file access**: Check this box so the server can access paths beyond connected folders (scoped by `--roots`).
 2. Click **Next**, then set the connector's Write/Delete permission group to **Always allow** for prompt-free daily use. (macOS only: run `npm run install:ego-bridge` once if using optional sandboxed CLIs like `ego-browser`/`lark-cli`/`colab`.)
-
----
-
-## Claude Code / Cursor / Codex (JSON)
-
-```json
-{
-  "mcpServers": {
-    "dev-bridge": {
-      "command": "/opt/homebrew/bin/node",
-      "args": ["/path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs", "--roots", "/path/to/workspace"]
-    }
-  }
-}
-```
-> On Windows 11, set `"command"` to `"C:\\Program Files\\nodejs\\node.exe"` and use Windows paths.
 
 ---
 

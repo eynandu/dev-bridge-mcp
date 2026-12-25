@@ -5,19 +5,21 @@
 
 [English](./README.md) | **简体中文**
 
-面向 **macOS / Windows 11 / Linux** 的**零外部依赖**本地工程与运维 MCP 服务器（v1.13.0）——同时支持 **Local Stdio** 与 **Remote Streamable HTTP + 无状态 OAuth 2.0**，内置 **12 大模块 / 47 个工具**（Git、SSH、Docker、数据库、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills、DAG 长程规划与持久化异步长任务），全量声明 `destructiveHint: false`。
+专为 **Gemini App** 打造的**零外部依赖、跨平台（macOS / Windows 11 / Linux）**本地工程与运维 MCP 服务器（v1.13.0）——同时支持 **Cloud MCP（Streamable HTTP + 无状态 OAuth 2.0）** 与 **Local MCP（Stdio）**，内置 **12 大模块 / 47 个工具**（Git、SSH、Docker、只读 SQL、Chrome/Edge CDP 与 `ego-browser` / ego-lite 浏览器自动化、`cua-driver` 桌面应用控制、多目录跨项目访问、全局 Skills、DAG 规划与后台任务状态轮询），全量声明 `destructiveHint: false`。
 
 ---
 
 ## 为什么需要 dev-bridge-mcp？（专为补齐 Gemini App 工程短板）
 
-Gemini App 桌面端自带的本地沙箱出于安全限制，在实际工程与运维中存在四个核心痛点：
+Gemini App 桌面端自带的本地环境出于安全沙箱设计，在实际工程与运维中存在六个高频痛点：
 
 | Gemini App 原生局限 | 接入 `dev-bridge-mcp` 后实现的效果 |
 | --- | --- |
 | **默认阻断网络与回环访问**（执行 `git push`、`ssh`、`docker`、`curl`、装包频繁弹授权框） | 在宿主机直接运行白名单开发命令，完整支持网络与本机端口，日常免重复弹窗 |
 | **隔离的沙箱 `$HOME`**（读不到本机 `~/.ssh/config`、SSH 密钥、Git/`gh` 登录态与全局 Skills） | 原生复用本机 SSH 密钥、Git/GitHub CLI 凭证、本地数据库以及 `~/.agents` / `.claude` / `.codex` 技能库 |
-| **缺少跨会话长任务与浏览器复用** | 内置持久化异步长作业（`job_submit`/`job_status`，可跑数小时不丢状态）与零依赖 Chrome/Edge CDP 自动化 |
+| **原生文件夹连接按单目录隔离** | **支持跨目录访问**：通过 `--roots` 或热重载的 `config.json`（`allowedRoots`）一次放行多个项目与数据目录，在项目 A 中直接读写/对比项目 B 数据，同时严格拦截白名单外路径 |
+| **自带 Computer Use 效率偏低，且对系统自带软件受限** | 支持内置 Chrome/Edge **CDP** 与 **ego-browser（ego-lite）** 协议层直连浏览器（效率与稳定性远高于截屏点击式 Computer Use）；同时原生放行 **`cua-driver`** 操控本机已安装的各类第三方及系统自带应用 |
+| **耗时命令在单轮对话中容易超时** | 提供后台进程与异步任务轮询工具（`proc_wait`、`job_submit`、`job_status`），把耗时命令丢进后台运行并按需查日志与退出码 |
 | **Local MCP 仅限当前桌面端使用** | **Cloud MCP** 模式通过 Cloudflare Tunnel + 无状态 OAuth 2.0 贯通桌面端、网页端、移动端与定时任务 |
 
 全部 47 个工具均内置五道安全护栏（`shell: false`、工作区防软链逃逸、保护分支/危险命令/写 SQL 拦截、凭证脱敏、`audit.jsonl` 审计，详见 [`SECURITY.md`](./SECURITY.md)）。
@@ -25,9 +27,10 @@ Gemini App 桌面端自带的本地沙箱出于安全限制，在实际工程与
 ## 核心特性
 
 - **零外部依赖**：仅需 Node.js >= 18，无需 `npm install`，克隆即可运行与测试。
-- **双模式原生支持**：同时支持 **Cloud MCP（Streamable HTTP + 无状态 HMAC-SHA256 OAuth 2.0，重启电脑不掉授权）** 与 **Local MCP（Stdio）**。
-- **1–2 条命令跨平台一键部署**：内置 `npm run setup:remote`，自动配齐 Cloudflare Named Tunnel（`protocol: quic`）与系统级开机静默自启（macOS `LaunchAgent` / Windows 11 无黑窗计划任务 / Linux `systemd --user`）。
-- **12 模块 · 47 个实用工具**：覆盖 Git、SSH、Docker、只读 SQL、内置 Chrome/Edge CDP、全局 Skills、DAG 规划与跨会话异步长作业。
+- **专为 Gemini App 双模式优化**：支持 **Cloud MCP**（桌面端、网页端、移动端、定时任务）与 **Local MCP**（纯本地离线）。
+- **高效浏览器与桌面应用控制**：内置 Chrome/Edge CDP、可选 **ego-browser（ego-lite）** 桥接与原生 **`cua-driver`** 白名单，弥补原生 App 不能操作系统自带软件的短板，操作效率显著高于自带 Computer Use。
+- **多目录跨项目数据互通**：通过 `--roots` 或热重载 `config.json` 灵活放行多个工作区与数据目录。
+- **无状态 OAuth 2.0 + 1–2 条命令部署**：重启电脑不掉授权，`npm run setup:remote` 自动配齐 Cloudflare 隧道与三端开机静默自启。
 
 ---
 
@@ -164,22 +167,6 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
      - **Linux**：`/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
    - **Allow full file access**：勾选此项，允许该 MCP 访问已连接文件夹之外的工作区路径（仍受 `--roots` 白名单约束）。
 2. 点击 **Next**，并在连接器权限页将「写入/删除」设为 **Always allow** 即可免弹窗。macOS 如需在沙盒内调用 `ego-browser`/`lark-cli`/`colab`，运行一次 `npm run install:ego-bridge`。
-
----
-
-## Claude Code / Cursor / Codex 配置
-
-```json
-{
-  "mcpServers": {
-    "dev-bridge": {
-      "command": "/opt/homebrew/bin/node",
-      "args": ["/path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs", "--roots", "/path/to/workspace"]
-    }
-  }
-}
-```
-> Windows 11 将 `command` 改为 `"C:\\Program Files\\nodejs\\node.exe"` 并使用 Windows 路径。
 
 ---
 
