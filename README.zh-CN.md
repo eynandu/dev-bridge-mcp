@@ -44,11 +44,11 @@ npm test
 
 ### 第二步：在 Gemini App 选择一种接入模式
 
-打开 Gemini App **Settings → Connectors → `+ Custom`**（弹窗 **`Connect to an MCP server`**），按场景**二选一**（**切勿同时开启 `Cloud MCP` 与 `Local MCP` 两个同名连接器**，否则 47 个工具会冲突）：
+打开 Gemini App **Settings → Personal Intelligence → Connected Apps → `+ Custom`**（弹窗 **`Connect to an MCP server`**），按场景**二选一**（**切勿同时开启 `Cloud MCP` 与 `Local MCP` 两个同名连接器**，否则 47 个工具会冲突）：
 
 > **客户端版本提示**：不同版本的 Gemini App 开放的入口可能不同——**有的版本只支持 `Local MCP`（本地模式），有的版本只支持 `Cloud MCP`（服务端/远程模式），也有版本两种模式都支持**。请直接以你当前客户端弹窗里实际出现的标签页/选项为准，只选其中一种即可。
 >
-> **入口位置与 Windows 实测避坑**：除 `Settings → Connectors` 外，部分版本需从 **`Settings → Personal Intelligence → Connected Apps`** 进入自定义连接器配置。在 **Windows 版** 上，首次点进 `Connected Apps` 可能看不到自定义入口（`+ Custom`），**先返回上一页再重新点进去一次**即可显示。
+> **Windows 实测避坑**：无论是 Windows 还是 macOS，均需通过 **`Settings → Personal Intelligence → Connected Apps`** 进入；但 **Windows 版**首次点开 `Connected Apps` 时看不到自定义入口（`+ Custom`），点一下**左下角的返回**再重新点进去即可显示。
 
 | 维度 | 模式一：Cloud MCP（远程主力推荐） | 模式二：Local MCP（纯本地离线） |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ npm run setup:remote -- -y --roots ~/code --domain <your-domain>
 
 #### 2. 在 Gemini App 中连接（`Cloud MCP` 标签页）
 
-打开 **Settings → Connectors → `+ Custom` → `Cloud MCP`**，直接复制 **`setup:remote` 运行结束时终端自动打印的三个值** *（无需去任何第三方平台申请 OAuth 应用，`dev-bridge-http.mjs` 自身内置无状态 OAuth 2.0 服务端）*：
+打开 **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Cloud MCP`**，直接复制 **`setup:remote` 运行结束时终端自动打印的三个值** *（无需去任何第三方平台申请 OAuth 应用，`dev-bridge-http.mjs` 自身内置无状态 OAuth 2.0 服务端）*：
 
 - **Server URL**：`https://<your-domain>/mcp` *（由 `--domain` 自动拼接）*
 - **Client ID**：默认 `dev-bridge-mac` / `dev-bridge-win` / `dev-bridge-linux` *（也可用 `--client-id` 自定义）*
@@ -120,7 +120,7 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 > **无需启动任何后台服务，也不用安装 `cloudflared`** —— 按下面填完配置即可，Gemini App 会在需要时自动启停本地进程。
 
-1. 打开 Gemini **Settings → Connectors → `+ Custom` → `Local MCP`**，按界面顺序填写四个字段：
+1. 打开 Gemini **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Local MCP`**，按界面顺序填写四个字段：
    - **Name**：填自定义名称，例如 `Dev-Bridge-Mcp`
    - **Description**：填简短说明，例如 `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Skills)`
    - **Command**：填入 `node` 绝对路径与启动参数 *（用 `nvm`/`fnm` 安装请先跑 `which node` 或 Windows `where.exe node` 查真实路径）*：

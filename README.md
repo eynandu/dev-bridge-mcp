@@ -44,11 +44,11 @@ npm test
 
 ### Step 2: Choose ONE Mode in Gemini App
 
-Open Gemini App **Settings → Connectors → `+ Custom`** (`Connect to an MCP server`). Pick **one** tab (**do not enable both Cloud MCP and Local MCP for `dev-bridge-mcp` at the same time**, as duplicate tool names will conflict):
+Open Gemini App **Settings → Personal Intelligence → Connected Apps → `+ Custom`** (`Connect to an MCP server`). Pick **one** tab (**do not enable both Cloud MCP and Local MCP for `dev-bridge-mcp` at the same time**, as duplicate tool names will conflict):
 
 > **Client version note**: Available modes vary by Gemini App version — **some builds only offer `Local MCP`, some only offer `Cloud MCP` (remote server mode), and some offer both**. Simply pick whichever option actually appears in your client dialog.
 >
-> **Navigation & Windows quirk**: On some versions, custom connectors are located under **`Settings → Personal Intelligence → Connected Apps`** instead of `Settings → Connectors`. On **Windows**, the custom option (`+ Custom`) may not appear the first time you open `Connected Apps` — **go back one page and re-enter `Connected Apps`** to make it show up.
+> **Windows quirk**: On both Windows and macOS, always enter via **`Settings → Personal Intelligence → Connected Apps`**. On **Windows**, the custom option (`+ Custom`) may not appear the first time you open `Connected Apps` — click the **Back button in the bottom-left corner** and re-enter `Connected Apps` to make it show up.
 
 | Dimension | Mode 1: Cloud MCP (Recommended) | Mode 2: Local MCP (Offline) |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ npm run setup:remote -- -y --roots ~/code --domain <your-domain>
 
 #### 2. Connect in Gemini App (`Cloud MCP` Tab)
 
-Open **Settings → Connectors → `+ Custom` → `Cloud MCP`** and paste the three values **automatically generated and printed at the end of `setup:remote`** *(no third-party OAuth app registration needed — `dev-bridge-http.mjs` is its own self-hosted OAuth 2.0 server)*:
+Open **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Cloud MCP`** and paste the three values **automatically generated and printed at the end of `setup:remote`** *(no third-party OAuth app registration needed — `dev-bridge-http.mjs` is its own self-hosted OAuth 2.0 server)*:
 
 - **Server URL**: `https://<your-domain>/mcp` *(built from `--domain`)*
 - **Client ID**: e.g. `dev-bridge-mac` / `dev-bridge-win` *(auto-assigned or from `--client-id`)*
@@ -120,7 +120,7 @@ No Cloudflare domain? Test in 1 minute with two terminals:
 
 > **No background daemon or `cloudflared` needed** — just fill in the form below once, and Gemini App will automatically start and stop the local process for you.
 
-1. Open Gemini **Settings → Connectors → `+ Custom` → `Local MCP`** and fill in all four fields:
+1. Open Gemini **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Local MCP`** and fill in all four fields:
    - **Name**: `Dev-Bridge-Mcp` *(or any name you prefer)*
    - **Description**: `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Skills)`
    - **Command**: Use your absolute `node` path *(run `which node` on macOS/Linux or `where.exe node` on Windows if using `nvm`/`fnm`)*:
