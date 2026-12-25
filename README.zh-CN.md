@@ -121,7 +121,7 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 > **无需启动任何后台服务，也不用安装 `cloudflared`** —— 按下面填完配置即可，Gemini App 会在需要时自动启停本地进程。
 
 1. 打开 Gemini **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Local MCP`**，按界面顺序填写四个字段：
-   - **Name**：填自定义名称，例如 `Dev-Bridge-Mcp`
+   - **Name**：填自定义名称，例如 `Dev-Bridge-MCP`
    - **Description**：填简短说明，例如 `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Skills)`
    - **Command**：填入 `node` 绝对路径与启动参数 *（用 `nvm`/`fnm` 安装请先跑 `which node` 或 Windows `where.exe node` 查真实路径）*：
      - **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace` *（Intel Mac 改为 `/usr/local/bin/node`）*
@@ -137,10 +137,10 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 为了让 Gemini 在日常对话中稳定优先调用 `dev-bridge-mcp`（而不是频繁退回到弹窗沙盒终端），建议打开 **Settings → Personal Intelligence → Instructions for Gemini → Manage**，添加下面这条指令（直接复制即可）：
 
 ```text
-本地工程与运维任务（Git、终端命令、SSH、Docker、本地数据库查询、全局 Skills、Chrome/Edge CDP 或 ego-browser 浏览器自动化、后台任务轮询）统一优先通过 Dev-Bridge-Mcp 连接器执行（如已安装 cua-driver，桌面及系统自带应用自动化优先交由 cua-driver 处理）。跨轮对话或上下文压缩后，务必先实时探测本地连接器状态，不要沿用上轮的掉线结论；仅当本轮确认未挂载时，第一时间提示我用 @Dev-Bridge-Mcp 重新挂载，不要降级回弹窗沙盒终端。
+本地工程与运维任务（Git、终端命令、SSH、Docker、本地数据库查询、全局 Skills、Chrome/Edge CDP 或 ego-browser 浏览器自动化、后台任务轮询）统一优先通过 Dev-Bridge-MCP 连接器执行（如已安装 cua-driver，桌面及系统自带应用自动化优先交由 cua-driver 处理）。跨轮对话或上下文压缩后，务必先实时探测本地连接器状态，不要沿用上轮的掉线结论；仅当本轮确认未挂载时，第一时间提示我用 @Dev-Bridge-MCP 重新挂载，不要降级回弹窗沙盒终端。
 ```
 
-> **小技巧**：如果新开会话时连接器没有自动生效，直接在输入框里用 **`@Dev-Bridge-Mcp`**（或你自定义的连接器名称）`@` 一下即可立即挂载唤醒。
+> **小技巧**：如果新开会话时连接器没有自动生效，直接在输入框里用 **`@Dev-Bridge-MCP`**（或你自定义的连接器名称）`@` 一下即可立即挂载唤醒。
 
 ---
 

@@ -15,6 +15,7 @@ import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
 export const SERVER_NAME = 'dev-bridge-mcp';
+export const SERVER_TITLE = 'Dev-Bridge-MCP';
 export const SERVER_VERSION = '1.13.1';
 
 let stdioGuardsInstalled = false;
@@ -140,7 +141,7 @@ export function startServer(argv = process.argv.slice(2), env = process.env) {
           result: {
             protocolVersion: params?.protocolVersion || '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+            serverInfo: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
           },
         });
         return;

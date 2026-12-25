@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { parseConfig, reloadConfigIfChanged, writeAudit } from './config.mjs';
 import { log } from './proc.mjs';
-import { createToolRegistry, SERVER_NAME, SERVER_VERSION } from './server.mjs';
+import { createToolRegistry, SERVER_NAME, SERVER_TITLE, SERVER_VERSION } from './server.mjs';
 
 function timingSafeStrEqual(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -160,7 +160,7 @@ export async function startHttpServer(argv = process.argv.slice(2), env = proces
           result: {
             protocolVersion: params?.protocolVersion || '2025-03-26',
             capabilities: { tools: {} },
-            serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+            serverInfo: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
           },
         };
       }

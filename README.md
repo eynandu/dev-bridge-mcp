@@ -121,7 +121,7 @@ No Cloudflare domain? Test in 1 minute with two terminals:
 > **No background daemon or `cloudflared` needed** — just fill in the form below once, and Gemini App will automatically start and stop the local process for you.
 
 1. Open Gemini **Settings → Personal Intelligence → Connected Apps → `+ Custom` → `Local MCP`** and fill in all four fields:
-   - **Name**: `Dev-Bridge-Mcp` *(or any name you prefer)*
+   - **Name**: `Dev-Bridge-MCP` *(or any name you prefer)*
    - **Description**: `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Skills)`
    - **Command**: Use your absolute `node` path *(run `which node` on macOS/Linux or `where.exe node` on Windows if using `nvm`/`fnm`)*:
      - **macOS (Apple Silicon)**: `/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace` *(Intel Mac: `/usr/local/bin/node`)*
@@ -137,10 +137,10 @@ No Cloudflare domain? Test in 1 minute with two terminals:
 To make Gemini consistently prefer `dev-bridge-mcp` instead of falling back to the sandboxed terminal, open **Settings → Personal Intelligence → Instructions for Gemini → Manage** and add:
 
 ```text
-For local engineering & ops tasks (Git, SSH, Docker, local terminals/ports, read-only DB queries, global Skills, Chrome/Edge CDP or ego-browser automation, and background task tracking), always route directly to the Dev-Bridge-Mcp connector first. (If cua-driver is installed, use it for desktop/OS app automation instead of visual Computer Use.) Across turns or after context compaction, always check live connector availability rather than assuming it is offline; if the connector is temporarily detached, ask me to re-attach it with @Dev-Bridge-Mcp instead of falling back to the sandboxed terminal.
+For local engineering & ops tasks (Git, SSH, Docker, local terminals/ports, read-only DB queries, global Skills, Chrome/Edge CDP or ego-browser automation, and background task tracking), always route directly to the Dev-Bridge-MCP connector first. (If cua-driver is installed, use it for desktop/OS app automation instead of visual Computer Use.) Across turns or after context compaction, always check live connector availability rather than assuming it is offline; if the connector is temporarily detached, ask me to re-attach it with @Dev-Bridge-MCP instead of falling back to the sandboxed terminal.
 ```
 
-> **Tip**: If a brand-new chat does not automatically trigger the connector, simply type **`@Dev-Bridge-Mcp`** (or whatever custom name you gave it) in your message to attach and wake it immediately.
+> **Tip**: If a brand-new chat does not automatically trigger the connector, simply type **`@Dev-Bridge-MCP`** (or whatever custom name you gave it) in your message to attach and wake it immediately.
 
 ---
 
