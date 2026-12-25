@@ -46,6 +46,8 @@ npm test
 
 Open Gemini App **Settings → Connectors → `+ Custom`** (`Connect to an MCP server`). Pick **one** tab (**do not enable both Cloud MCP and Local MCP for `dev-bridge-mcp` at the same time**, as duplicate tool names will conflict):
 
+> **Client version note**: Available modes vary by Gemini App version — **some builds only offer `Local MCP`, some only offer `Cloud MCP` (remote server mode), and some offer both**. Simply pick whichever option actually appears in your client dialog.
+
 | Dimension | Mode 1: Cloud MCP (Recommended) | Mode 2: Local MCP (Offline) |
 | --- | --- | --- |
 | **Best for** | Desktop + Web + Mobile + Scheduled Actions *(host PC must be powered on & online)* | Single-machine offline desktop usage |
