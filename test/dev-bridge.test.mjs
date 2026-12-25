@@ -74,7 +74,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.13.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.13.1');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 47);
   for (const tool of tools) {
@@ -773,7 +773,7 @@ test('Streamable HTTP Remote MCP: OAuth2 discovery, 401 WWW-Authenticate, token 
   const sessionId = initRes.headers.get('mcp-session-id');
   assert.ok(sessionId);
   const initBody = await initRes.json();
-  assert.equal(initBody.result.serverInfo.version, '1.13.0');
+  assert.equal(initBody.result.serverInfo.version, '1.13.1');
 
   // tools/list
   const listRes = await fetch(`${base}/mcp`, {

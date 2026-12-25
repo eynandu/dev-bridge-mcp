@@ -4,6 +4,15 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-25
+
+### Fixed
+- **Windows 远程部署与守护健壮性（`src/remote-setup.mjs`）**：为无黑框启动脚本补齐断线自动重启循环（`:loop`）；`restart` / `uninstall` 升级为 `Win32_Process` + `taskkill /T /F` 进程树彻底清理；补齐 `winget` 默认 `cloudflared.exe` 路径探测。
+- **独立隧道配置与 OAuth 密钥复用（`src/remote-setup.mjs`）**：改用独立的 `~/.cloudflared/dev-bridge-<mac|win|linux>.yml`，避免覆盖已有 `~/.cloudflared/config.yml`；重复运行 `setup:remote` 自动复用既有 OAuth `client_secret` 避免掉授权。
+
+### Documentation
+- **双语 README 全面重构（`README.md` / `README.zh-CN.md`）**：聚焦 Gemini App 使用痛点与接入流程（含 `Agent` / `Chat` / `Task` 模式与同账号多端实测场景），区分浏览器自动化（内置 CDP / 可选 `ego-browser`）与桌面应用操控（可选 `cua-driver`），前置 Cloudflare 自动登录授权与 `--roots` / `--domain` 参数说明，明确 Local MCP 无需后台服务，并补齐完整参数、环境变量与优先级说明（`docs/TOOLS.md`）。
+
 ## [1.13.0] - 2026-12-25
 
 ### Added
