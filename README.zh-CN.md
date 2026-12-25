@@ -9,13 +9,25 @@
 
 ---
 
+## 为什么需要 dev-bridge-mcp？（专为补齐 Gemini App 工程短板）
+
+Gemini App 桌面端自带的本地沙箱出于安全限制，在实际工程与运维中存在四个核心痛点：
+
+| Gemini App 原生局限 | 接入 `dev-bridge-mcp` 后实现的效果 |
+| --- | --- |
+| **默认阻断网络与回环访问**（执行 `git push`、`ssh`、`docker`、`curl`、装包频繁弹授权框） | 在宿主机直接运行白名单开发命令，完整支持网络与本机端口，日常免重复弹窗 |
+| **隔离的沙箱 `$HOME`**（读不到本机 `~/.ssh/config`、SSH 密钥、Git/`gh` 登录态与全局 Skills） | 原生复用本机 SSH 密钥、Git/GitHub CLI 凭证、本地数据库以及 `~/.agents` / `.claude` / `.codex` 技能库 |
+| **缺少跨会话长任务与浏览器复用** | 内置持久化异步长作业（`job_submit`/`job_status`，可跑数小时不丢状态）与零依赖 Chrome/Edge CDP 自动化 |
+| **Local MCP 仅限当前桌面端使用** | **Cloud MCP** 模式通过 Cloudflare Tunnel + 无状态 OAuth 2.0 贯通桌面端、网页端、移动端与定时任务 |
+
+全部 47 个工具均内置五道安全护栏（`shell: false`、工作区防软链逃逸、保护分支/危险命令/写 SQL 拦截、凭证脱敏、`audit.jsonl` 审计，详见 [`SECURITY.md`](./SECURITY.md)）。
+
 ## 核心特性
 
 - **零外部依赖**：仅需 Node.js >= 18，无需 `npm install`，克隆即可运行与测试。
-- **双模式原生支持**：同时支持 **Remote MCP（Streamable HTTP + 无状态 HMAC-SHA256 OAuth 2.0，重启电脑不掉授权）** 与 **Local MCP（Stdio）**。
+- **双模式原生支持**：同时支持 **Cloud MCP（Streamable HTTP + 无状态 HMAC-SHA256 OAuth 2.0，重启电脑不掉授权）** 与 **Local MCP（Stdio）**。
 - **1–2 条命令跨平台一键部署**：内置 `npm run setup:remote`，自动配齐 Cloudflare Named Tunnel（`protocol: quic`）与系统级开机静默自启（macOS `LaunchAgent` / Windows 11 无黑窗计划任务 / Linux `systemd --user`）。
 - **12 模块 · 47 个实用工具**：覆盖 Git、SSH、Docker、只读 SQL、内置 Chrome/Edge CDP、全局 Skills、DAG 规划与跨会话异步长作业。
-- **五道默认安全护栏**：`shell: false`、工作区防软链逃逸、保护分支/危险命令/写 SQL 拦截、凭证隔离脱敏、`audit.jsonl` 全量审计（详见 [`SECURITY.md`](./SECURITY.md)）。
 
 ---
 
@@ -85,38 +97,50 @@ sequenceDiagram
 
 ---
 
-## Gemini App 接入（支持 Remote / Local 双模式）
+## Gemini App 接入（支持 Cloud MCP / Local MCP 双模式）
 
-Gemini App 现已同时支持 **Remote MCP** 与 **Local MCP**，按场景**二选一**即可（**切勿同时开启同一个 `dev-bridge-mcp` 的本地与远程两个连接器**，避免 47 个同名工具重复挂载）：
+打开 Gemini App **Settings → Connectors → `+ Custom`**，弹窗 **`Connect to an MCP server`** 提供 **`Local MCP`** 与 **`Cloud MCP`** 两个标签页，按场景**二选一**即可（**切勿同时开启同一个 `dev-bridge-mcp` 的本地与云端两个连接器**，避免 47 个同名工具重复挂载）：
 
-| 维度 | 模式一：Remote MCP（推荐主力） | 模式二：Local MCP（Stdio） |
+| 维度 | 模式一：Cloud MCP（远程主力推荐） | 模式二：Local MCP（纯本地离线） |
 | --- | --- | --- |
 | **适用场景** | 桌面端 + 网页端 + 移动端 + 后台定时任务 | 仅单台电脑桌面端使用，纯本地离线 |
 | **依赖条件** | Node.js 18+ + `cloudflared` | 仅 Node.js 18+ |
 | **重启体验** | 开机自启守护进程 + 无状态 HMAC Token（重启不掉授权） | 随桌面 App 自动启停 |
 
-### 模式一：Remote MCP 一键全自动配置（macOS / Windows 11 / Linux，2 条命令）
+### 模式一：Cloud MCP 一键全自动配置（macOS / Windows 11 / Linux）
 
 > **前置说明**：`--domain` 需要一个已托管在 Cloudflare DNS 下的域名（无域名请直接走下方「免域名快速试连」）。重复运行 `setup:remote` 时会自动复用原有的 OAuth `client_secret`，不会导致 Gemini 掉授权。
 
-**macOS**：
-```bash
-brew install cloudflared
-npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
-```
+1. **安装 `cloudflared` 并运行一键部署**：
+   - **macOS**：
+     ```bash
+     brew install cloudflared
+     npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
+     ```
+   - **Windows 11（PowerShell / 终端）**：
+     ```powershell
+     winget install --id Cloudflare.cloudflared
+     npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
+     ```
+     > 自动在 `%USERPROFILE%\.dev-bridge-mcp\` 生成无黑框、带断线自重启的 `.vbs` + `.cmd` 静默启动脚本，并注册开机自启计划任务（`DevBridgeMcpHttp` 与 `DevBridgeMcpCloudflared`）。Windows 无 macOS 沙盒限制，无需 `--with-ego`。
+   - **Linux**：安装 `cloudflared` 后运行：
+     ```bash
+     npm run setup:remote -- -y --roots ~/code --domain <your-domain>
+     ```
+     > 自动写入并启用 `systemd --user` 常驻服务。
 
-**Windows 11（PowerShell / 终端）**：
-```powershell
-winget install --id Cloudflare.cloudflared
-npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
-```
-> 自动在 `%USERPROFILE%\.dev-bridge-mcp\` 生成无黑框、带断线自重启的 `.vbs` + `.cmd` 静默启动脚本，并注册开机自启计划任务（`DevBridgeMcpHttp` 与 `DevBridgeMcpCloudflared`）。Windows 无 macOS 沙盒限制，无需 `--with-ego`。
+2. **完成首次 Cloudflare 浏览器授权登录（自动触发）**：
+   - 如果本机还没有 `~/.cloudflared/cert.pem`，`setup:remote` 会自动执行 `cloudflared tunnel login` 并弹出浏览器。
+   - 登录你的 Cloudflare 账号，选择 `--domain` 对应的托管域名并点击 **Authorize**。
+   - 授权完成后切回终端，脚本会自动创建/复用 Named Tunnel、绑定 DNS CNAME 记录、写入独立配置 `~/.cloudflared/dev-bridge-<os>.yml`，并启动两个后台常驻进程。
 
-**Linux**：安装 `cloudflared` 后运行：
-```bash
-npm run setup:remote -- -y --roots ~/code --domain <your-domain>
-```
-> 自动写入并启用 `systemd --user` 常驻服务。
+3. **在 Gemini App 中填入配置（`Cloud MCP` 标签页）**：
+   - 打开 **Settings → Connectors → `+ Custom` → `Cloud MCP`**。
+   - 以下三个字段**全部由 `setup:remote` 运行结束时自动生成并打印在终端**（无需去第三方平台申请 OAuth 应用，`dev-bridge-http.mjs` 自身内置了无状态 OAuth 2.0 服务端）：
+     - **Server URL**：`https://<your-domain>/mcp`（由你传入的 `--domain` 拼接而成）
+     - **Client ID**：默认 `dev-bridge-mac` / `dev-bridge-win` / `dev-bridge-linux`（也可用 `--client-id` 自定义）
+     - **Client secret**：形如 `dbm_...` 的 48 位随机密钥（脚本自动生成，也可用 `--client-secret` 指定）
+   - 点击 **Next** 完成一次 OAuth 授权确认即可永久生效。
 
 **交互式配置 & 三平台统一运维**：
 ```bash
@@ -127,18 +151,19 @@ npm run setup:remote -- uninstall   # 一键停止并卸载开机自启服务
 npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 ```
 
-完成后，打开 Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**，粘贴终端打印的 **Server URL**、**Client ID**、**Client secret** 点击 **Next** 即可。
-
 > **免域名快速试连**：终端 1 运行 `node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/workspace`，终端 2 运行 `cloudflared tunnel --url` 指向本机 `47892` 端口，将临时域名拼接服务端打印的 `/mcp/<token>` 填入即可 1 分钟体验。
 
-### 模式二：Local MCP（Stdio，30 秒零配置纯本地）
+### 模式二：Local MCP（纯本地离线，30 秒零配置）
 
-1. 打开 Gemini **Settings → Connectors → `+ Custom` → `Local MCP`**，勾选 **`Allow full file access`**；
-2. 填入对应系统的启动命令（使用 `node` 绝对路径；如果用 `nvm`/`fnm` 安装，请先在终端跑 `which node` 或 Windows `where.exe node` 查真实路径）：
-   - **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace`（Intel Mac 改为 `/usr/local/bin/node`）
-   - **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
-   - **Linux**：`/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
-3. 在连接器权限页将「写入/删除」设为 **Always allow** 即可免弹窗。macOS 如需在沙盒内调用 `ego-browser`/`lark-cli`/`colab`，运行一次 `npm run install:ego-bridge`。
+1. 打开 Gemini **Settings → Connectors → `+ Custom` → `Local MCP`**，按界面顺序填写四个字段：
+   - **Name**：填自定义名称，例如 `Dev-Bridge-Mcp`
+   - **Description**：填简短说明，例如 `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Jobs)`
+   - **Command**：填入对应系统的完整启动命令（使用 `node` 绝对路径；如果用 `nvm`/`fnm` 安装，请先在终端跑 `which node` 或 Windows `where.exe node` 查真实路径）：
+     - **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace`（Intel Mac 改为 `/usr/local/bin/node`）
+     - **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
+     - **Linux**：`/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
+   - **Allow full file access**：勾选此项，允许该 MCP 访问已连接文件夹之外的工作区路径（仍受 `--roots` 白名单约束）。
+2. 点击 **Next**，并在连接器权限页将「写入/删除」设为 **Always allow** 即可免弹窗。macOS 如需在沙盒内调用 `ego-browser`/`lark-cli`/`colab`，运行一次 `npm run install:ego-bridge`。
 
 ---
 

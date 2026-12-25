@@ -9,13 +9,25 @@ A **zero-dependency, cross-platform (macOS / Windows 11 / Linux)** local enginee
 
 ---
 
+## Why dev-bridge-mcp? (Built for Gemini App)
+
+Gemini App's built-in local shell is heavily sandboxed by design, which creates four friction points for real engineering workflows:
+
+| Gemini App Limitation | What `dev-bridge-mcp` Unlocks |
+| --- | --- |
+| **Network & loopback blocked by default** (repeated approval prompts for `git push`, `ssh`, `docker`, `curl`, package installs) | Runs allowlisted dev tools directly on your host with full network/loopback access and zero repetitive popups |
+| **Isolated sandbox `$HOME`** (cannot read your `~/.ssh/config`, SSH keys, Git/GitHub CLI auth, or global skills) | Reuses your real local SSH keys, Git credentials, `gh`/`glab` auth, databases, and `~/.agents` / `.claude` / `.codex` skills |
+| **No persistent background tasks or browser session reuse** | Built-in detached multi-hour job runner (`job_submit`/`job_status`) and zero-dependency Chrome/Edge CDP automation |
+| **Local MCP only works on the current desktop** | **Cloud MCP** mode exposes your machine via Cloudflare Tunnel + stateless OAuth 2.0 so Gemini Desktop, Web, Mobile, and Scheduled Actions can all call it |
+
+All 47 tools enforce five built-in guardrails (`shell: false`, symlink-safe workspace confinement, protected-branch & destructive-command blocking, secret redaction, `audit.jsonl` — see [`SECURITY.md`](./SECURITY.md)).
+
 ## Highlights
 
 - **Zero External Dependencies**: Pure Node.js >= 18 ESM — no `npm install` required.
-- **Dual Transport (Local Stdio + Remote Streamable HTTP)**: Works with Gemini App (Desktop, Web, Mobile, Scheduled Actions), Claude Code, Cursor, and Codex.
+- **Dual Transport (Cloud MCP + Local MCP)**: Works with Gemini App (Desktop, Web, Mobile, Scheduled Actions), Claude Code, Cursor, and Codex.
 - **Stateless HMAC-SHA256 OAuth 2.0**: Access tokens (30d) & refresh tokens (180d) survive server restarts and machine reboots with zero re-authorization.
 - **1–2 Command Cross-Platform Setup**: Built-in `npm run setup:remote` wizard configures Cloudflare Named Tunnel (`protocol: quic`) and OS auto-start daemons (macOS `LaunchAgent`, windowless Windows 11 Task Scheduler, Linux `systemd --user`).
-- **Five Security Guardrails**: `shell: false`, symlink-safe workspace confinement, protected-branch & destructive-command blocking, secret redaction, and `audit.jsonl` logging (see [`SECURITY.md`](./SECURITY.md)).
 
 ---
 
@@ -85,38 +97,50 @@ sequenceDiagram
 
 ---
 
-## Gemini App Integration (Remote & Local Dual Mode)
+## Gemini App Integration (Cloud MCP & Local MCP Dual Mode)
 
-Gemini App supports both **Remote MCP** and **Local MCP (Stdio)**. Pick **one** based on your workflow (**do not enable both connectors for `dev-bridge-mcp` at the same time**, as duplicate tool names will conflict):
+In Gemini App **Settings → Connectors → `+ Custom`**, the dialog **`Connect to an MCP server`** offers two tabs: **`Cloud MCP`** and **`Local MCP`**. Pick **one** (**do not enable both connectors for `dev-bridge-mcp` at the same time**, as duplicate tool names will conflict):
 
-| Dimension | Mode 1: Remote MCP (Recommended) | Mode 2: Local MCP (Stdio) |
+| Dimension | Mode 1: Cloud MCP (Recommended) | Mode 2: Local MCP (Stdio) |
 | --- | --- | --- |
 | **Best for** | Desktop + Web + Mobile + Scheduled Actions | Single-machine offline desktop usage |
 | **Requirements** | Node.js 18+ & `cloudflared` | Node.js 18+ only |
 | **Persistence** | Auto-start OS daemons + stateless OAuth tokens (survives reboots) | Managed by desktop app lifecycle |
 
-### Mode 1: Remote MCP One-Click Setup (macOS / Windows 11 / Linux)
+### Mode 1: Cloud MCP One-Click Setup (macOS / Windows 11 / Linux)
 
 > **Prerequisite**: `--domain` requires a domain whose DNS is managed by Cloudflare (no domain? See the **Quick Tunnel** option below). Re-running `setup:remote` automatically reuses your existing OAuth `client_secret` so Gemini stays authorized.
 
-**macOS (2 commands)**:
-```bash
-brew install cloudflared
-npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
-```
+1. **Install `cloudflared` and run the one-click setup**:
+   - **macOS**:
+     ```bash
+     brew install cloudflared
+     npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
+     ```
+   - **Windows 11 (PowerShell / Terminal)**:
+     ```powershell
+     winget install --id Cloudflare.cloudflared
+     npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
+     ```
+     > Automatically creates windowless auto-restarting `.vbs` + `.cmd` launchers in `%USERPROFILE%\.dev-bridge-mcp\` and registers `ONLOGON` Scheduled Tasks (`DevBridgeMcpHttp` & `DevBridgeMcpCloudflared`). Windows has no macOS XPC sandbox, so `--with-ego` is not needed.
+   - **Linux**: Install `cloudflared`, then run:
+     ```bash
+     npm run setup:remote -- -y --roots ~/code --domain <your-domain>
+     ```
+     > Automatically installs and enables `systemd --user` services.
 
-**Windows 11 (PowerShell / Terminal, 2 commands)**:
-```powershell
-winget install --id Cloudflare.cloudflared
-npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
-```
-> Automatically creates windowless auto-restarting `.vbs` + `.cmd` launchers in `%USERPROFILE%\.dev-bridge-mcp\` and registers `ONLOGON` Scheduled Tasks (`DevBridgeMcpHttp` & `DevBridgeMcpCloudflared`). Windows has no macOS XPC sandbox, so `--with-ego` is not needed.
+2. **Complete first-time Cloudflare browser authorization (automatic)**:
+   - If `~/.cloudflared/cert.pem` does not exist yet, `setup:remote` automatically runs `cloudflared tunnel login` and opens your browser.
+   - Sign in to Cloudflare, select the domain zone matching `--domain`, and click **Authorize**.
+   - Return to the terminal — the script automatically creates/reuses the Named Tunnel, binds the DNS CNAME record (`<your-domain>`), writes `~/.cloudflared/dev-bridge-<os>.yml`, and starts both background daemons.
 
-**Linux (2 commands)**: Install `cloudflared`, then run:
-```bash
-npm run setup:remote -- -y --roots ~/code --domain <your-domain>
-```
-> Automatically installs and enables `systemd --user` services.
+3. **Connect in Gemini App (`Cloud MCP`)**:
+   - Open **Settings → Connectors → `+ Custom` → `Cloud MCP`**.
+   - Copy the three values **printed at the end of `setup:remote`** (no external OAuth app registration needed — `dev-bridge-http.mjs` is its own self-hosted OAuth 2.0 server):
+     - **Server URL**: `https://<your-domain>/mcp` (built from your `--domain`)
+     - **Client ID**: e.g. `dev-bridge-mac` / `dev-bridge-win` (auto-assigned or from `--client-id`)
+     - **Client secret**: e.g. `dbm_...` (randomly generated by `setup:remote` or from `--client-secret`)
+   - Click **Next** and complete the one-time OAuth confirmation.
 
 **Interactive Wizard & Unified Lifecycle Commands (All Platforms)**:
 ```bash
@@ -127,18 +151,19 @@ npm run setup:remote -- uninstall   # Stop and remove all auto-start services
 npm run setup:remote -- --dry-run   # Preview generated configs without modifying OS
 ```
 
-Then open Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**, paste the printed **Server URL**, **Client ID**, and **Client secret**, and click **Next**.
-
 > **No custom domain? Quick Tunnel**: Run `node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/workspace` in terminal 1 (auto-generates a random `/mcp/<token>` secret path) and `cloudflared tunnel --url` targeting local port `47892` in terminal 2.
 
 ### Mode 2: Local MCP (Stdio, Zero-Config Offline)
 
-1. Open Gemini **Settings → Connectors → `+ Custom` → `Local MCP`** and check **`Allow full file access`**.
-2. Enter the absolute `node` command for your OS (run `which node` on macOS/Linux or `where.exe node` on Windows if using `nvm`/`fnm`):
-   - **macOS (Apple Silicon)**: `/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace` (use `/usr/local/bin/node` on Intel Mac)
-   - **Windows 11**: `"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
-   - **Linux**: `/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
-3. Set the connector's Write/Delete group to **Always allow** for prompt-free daily use. (macOS only: run `npm run install:ego-bridge` once if using optional sandboxed CLIs like `ego-browser`/`lark-cli`/`colab`.)
+1. Open Gemini **Settings → Connectors → `+ Custom` → `Local MCP`** and fill in all four fields in the dialog:
+   - **Name**: `Dev-Bridge-Mcp` (or any display name you prefer)
+   - **Description**: `Local engineering & ops bridge (Git, SSH, Docker, DB, CDP, Jobs)`
+   - **Command**: Use your absolute `node` path (run `which node` on macOS/Linux or `where.exe node` on Windows if using `nvm`/`fnm`):
+     - **macOS (Apple Silicon)**: `/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace` (use `/usr/local/bin/node` on Intel Mac)
+     - **Windows 11**: `"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
+     - **Linux**: `/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
+   - **Allow full file access**: Check this box so the server can access paths beyond connected folders (scoped by `--roots`).
+2. Click **Next**, then set the connector's Write/Delete permission group to **Always allow** for prompt-free daily use. (macOS only: run `npm run install:ego-bridge` once if using optional sandboxed CLIs like `ego-browser`/`lark-cli`/`colab`.)
 
 ---
 
