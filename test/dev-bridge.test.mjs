@@ -73,7 +73,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructi
   fs.rmSync(tmp, { recursive: true, force: true });
 
   assert.equal(responses.length, 2);
-  assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
+  assert.equal(responses[0].result.serverInfo.name, 'DevBridgeMCP');
   assert.equal(responses[0].result.serverInfo.version, '1.13.1');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 47);

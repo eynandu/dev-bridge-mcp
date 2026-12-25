@@ -14,8 +14,8 @@ import { createRunnerModule } from './tools/runner.mjs';
 import { createSkillsModule } from './tools/skills.mjs';
 import { createSshModule } from './tools/ssh.mjs';
 
-export const SERVER_NAME = 'dev-bridge-mcp';
-export const SERVER_TITLE = 'Dev-Bridge-MCP';
+export const SERVER_NAME = 'DevBridgeMCP';
+export const SERVER_TITLE = 'DevBridgeMCP';
 export const SERVER_VERSION = '1.13.1';
 
 let stdioGuardsInstalled = false;
