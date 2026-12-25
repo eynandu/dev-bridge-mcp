@@ -127,23 +127,6 @@ npm run setup:remote -- --dry-run   # Preview generated configs without modifyin
 
 Then open Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**, paste the printed **Server URL**, **Client ID**, and **Client secret**, and click **Next**.
 
-<details>
-<summary>Common <code>setup:remote</code> Flags (the <code>--</code> before flags is required by npm)</summary>
-
-| Flag | Default | Purpose |
-| --- | --- | --- |
-| `--roots <dir1,dir2>` | `~` | Allowed workspace root directories (comma-separated) |
-| `--port <num>` / `--host <addr>` | `47892` / `127.0.0.1` | Local loopback HTTP listener |
-| `--domain <host>` / `--tunnel <name>` | None / `dev-bridge-<os>` | Cloudflare custom domain & Named Tunnel name |
-| `--client-id` / `--client-secret` | `dev-bridge-<os>` / auto `dbm_...` | OAuth 2.0 credentials & stateless HMAC signing key |
-| `--ssh-hosts <h1,h2>` | Unrestricted | Optional SSH Host allowlist |
-| `--with-ego` | `false` | (macOS) Also install `ego-host-bridge` LaunchAgent |
-| `--dry-run` / `-y, --yes` | `false` | Preview generated configs / skip interactive prompts |
-
-Full parameter, environment variable, and hot-reload reference: [`docs/TOOLS.md`](./docs/TOOLS.md).
-
-</details>
-
 > **No custom domain? Quick Tunnel**: Run `node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/workspace` in terminal 1 (auto-generates a random `/mcp/<token>` secret path) and `cloudflared tunnel --url` targeting local port `47892` in terminal 2.
 
 ### Mode 2: Local MCP (Stdio, Zero-Config Offline)
@@ -154,7 +137,6 @@ Full parameter, environment variable, and hot-reload reference: [`docs/TOOLS.md`
    - **Windows 11**: `"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
    - **Linux**: `/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
 3. Set the connector's Write/Delete group to **Always allow** for prompt-free daily use. (macOS only: run `npm run install:ego-bridge` once if using optional sandboxed CLIs like `ego-browser`/`lark-cli`/`colab`.)
-4. Common Local Stdio flags: `--roots` (workspace allowlist), `--modules` (subset of 12 modules), `--ssh-hosts` (SSH allowlist), `--allow-bins` (extra `cmd_exec` binaries), `--skills-dirs` (global skills paths), `--config` (hot-reloaded JSON config). Precedence: `CLI flags > Env vars > ~/.dev-bridge-mcp/config.json > Defaults` — see [`docs/TOOLS.md`](./docs/TOOLS.md).
 
 ---
 
@@ -171,6 +153,25 @@ Full parameter, environment variable, and hot-reload reference: [`docs/TOOLS.md`
 }
 ```
 > On Windows 11, set `"command"` to `"C:\\Program Files\\nodejs\\node.exe"` and use Windows paths.
+
+---
+
+## Core Parameters
+
+Both `npm run setup:remote -- <flags>` (note the `--` required by `npm`) and local Stdio (`dev-bridge-mcp.mjs`) share these core flags:
+
+| Parameter | Applies To | Default | Purpose |
+| --- | --- | --- | --- |
+| `--roots <dir1,dir2>` | Remote & Local | `~` (setup) / `cwd`, `~/Code`, `~/Projects` | Allowed workspace root directories (comma-separated); paths outside are blocked |
+| `--domain <hostname>` | `setup:remote` | None (local-only) | Cloudflare custom domain; auto-creates/reuses Named Tunnel & DNS route |
+| `--port <num>` | Remote | `47892` | Local loopback HTTP port (`127.0.0.1` only) |
+| `--client-id` / `--client-secret` | Remote | `dev-bridge-<os>` / auto `dbm_...` | OAuth 2.0 credentials & stateless HMAC-SHA256 token signing key |
+| `--ssh-hosts <h1,h2>` | Remote & Local | Unrestricted | Optional SSH Host allowlist (matches `~/.ssh/config`) |
+| `--modules <m1,m2>` | Remote & Local | All 12 modules | Enable only a subset of modules (e.g. `git,runner,ssh,cdp`) |
+| `--config <path>` | Remote & Local | `~/.dev-bridge-mcp/config.json` | Hot-reloaded JSON config (edit without restarting MCP) |
+| `--with-ego` | `setup:remote` (macOS) | `false` | Also install `ego-host-bridge` LaunchAgent for sandboxed CLIs |
+
+Precedence: `CLI flags > Environment variables > ~/.dev-bridge-mcp/config.json > Defaults`. See [`docs/TOOLS.md`](./docs/TOOLS.md) for the complete list of all flags and environment variables.
 
 ---
 
