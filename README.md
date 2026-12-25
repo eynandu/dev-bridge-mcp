@@ -122,6 +122,18 @@ No Cloudflare domain? Test in 1 minute with two terminals:
 
 ---
 
+### Step 3: Recommended — Add a Routing Rule in `Instructions for Gemini`
+
+To make Gemini consistently prefer `dev-bridge-mcp` instead of falling back to the sandboxed terminal, open **Settings → Personal Intelligence → Instructions for Gemini → Manage** and add:
+
+```text
+For local engineering & ops tasks (Git, SSH, Docker, local terminals/ports, read-only DB queries, global Skills, Chrome/Edge CDP or ego-browser automation, and background task tracking), always route directly to the Dev-Bridge-Mcp connector first. (If cua-driver is installed, use it for desktop/OS app automation instead of visual Computer Use.) Across turns or after context compaction, always check live connector availability rather than assuming it is offline; if the connector is temporarily detached, ask me to re-attach it with @Dev-Bridge-Mcp instead of falling back to the sandboxed terminal.
+```
+
+> **Tip**: If a brand-new chat does not automatically trigger the connector, simply type **`@Dev-Bridge-Mcp`** (or whatever custom name you gave it) in your message to attach and wake it immediately.
+
+---
+
 ## Core Parameters
 
 Both `npm run setup:remote -- <flags>` *(the `--` separator is required by `npm`)* and Local MCP (`dev-bridge-mcp.mjs`) share these core flags:

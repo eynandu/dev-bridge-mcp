@@ -122,6 +122,18 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 ---
 
+### 第三步（强烈推荐）：在 `Instructions for Gemini` 中添加一条路由指令
+
+为了让 Gemini 在日常对话中稳定优先调用 `dev-bridge-mcp`（而不是频繁退回到弹窗沙盒终端），建议打开 **Settings → Personal Intelligence → Instructions for Gemini → Manage**，添加下面这条指令（直接复制即可）：
+
+```text
+本地工程与运维任务（Git、终端命令、SSH、Docker、只读数据库、全局 Skills、Chrome/Edge CDP 或 ego-browser 浏览器自动化、后台任务轮询）统一优先通过 Dev-Bridge-Mcp 连接器执行（如已安装 cua-driver，桌面及系统自带应用自动化优先交由 cua-driver 处理）。跨轮对话或上下文压缩后，务必先实时探测本地连接器状态，不要沿用上轮的掉线结论；仅当本轮确认未挂载时，第一时间提示我用 @Dev-Bridge-Mcp 重新挂载，不要降级回弹窗沙盒终端。
+```
+
+> **小技巧**：如果新开会话时连接器没有自动生效，直接在输入框里用 **`@Dev-Bridge-Mcp`**（或你自定义的连接器名称）`@` 一下即可立即挂载唤醒。
+
+---
+
 ## 核心参数速览
 
 `npm run setup:remote -- <参数>` *（注意 `npm run` 后必须带 `--` 才能透传参数）* 与本地模式（`dev-bridge-mcp.mjs`）常用基础参数：
