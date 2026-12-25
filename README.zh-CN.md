@@ -18,7 +18,7 @@ Gemini App 自带的本地环境出于安全沙箱设计，在真实工程与运
 | 使用场景 | Gemini App 原生局限 | 接入 `dev-bridge-mcp` 后 |
 | --- | --- | --- |
 | **网络与开发命令** | 默认阻断网络与回环，跑 `git push`、`ssh`、`docker`、`curl`、装包频繁弹窗 | 在宿主机直跑白名单命令，完整支持网络与本机端口，日常免重复授权 |
-| **本机凭证与环境** | 隔离的沙箱 `$HOME`，读不到 `~/.ssh/config`、SSH 密钥、Git/`gh` 登录态与本地库 | 原生复用本机 SSH 密钥、Git/`gh`/`glab` 凭证与只读 SQL 数据库 |
+| **本机开发配置** | 隔离的沙箱 `$HOME`，无法识别你已配好的 Git/`gh` 环境、SSH 主机别名与本地数据库 | 无缝沿用电脑里已配好的 Git/`gh`/`glab`、SSH 主机别名与只读 SQL 查询（不读取私钥文件，输出自动脱敏） |
 | **系统全局 Skills** | 沙箱隔离，无法访问电脑上已安装的全局 Skills | 自动扫描并复用 `~/.agents`、`~/.codex`、`~/.claude`、`~/.gemini`、`~/.grok` 五大目录技能库 |
 | **跨项目目录互通** | 原生文件夹连接按单目录隔离 | `--roots` 递归生效——指定共享父目录（如 `~/Code`），各子项目即可互相读写联动 |
 | **浏览器自动化** | 自带浏览器控制仅限内置 Chrome 通道，扩展性受限 | 可自由调用任意本地浏览器自动化工具（内置零依赖 Chrome / Edge **CDP** 等），**特别推荐搭配 `ego-browser`（ego-lite）** *(需自行安装)*，复现实战登录态且效率更高 |
@@ -111,6 +111,8 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 ---
 
 ### 模式二：Local MCP（纯本地离线，30 秒配置）
+
+> **无需启动任何后台服务，也不用安装 `cloudflared`** —— 按下面填完配置即可，Gemini App 会在需要时自动启停本地进程。
 
 1. 打开 Gemini **Settings → Connectors → `+ Custom` → `Local MCP`**，按界面顺序填写四个字段：
    - **Name**：填自定义名称，例如 `Dev-Bridge-Mcp`
@@ -223,6 +225,6 @@ sequenceDiagram
 
 ## 作者
 
-由 **Eynan Du（杜逸南）** 维护，欢迎关注 X（Twitter）获取后续更新与 AI 工程实践分享：
+由 **Eynan** 维护，欢迎关注 X（Twitter）获取后续更新与 AI 工程实践分享：
 
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)

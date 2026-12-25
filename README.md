@@ -18,7 +18,7 @@ Gemini App's built-in local environment is heavily sandboxed by design. `dev-bri
 | Scenario | Gemini App Built-In | With `dev-bridge-mcp` |
 | --- | --- | --- |
 | **Network & Dev CLIs** | Blocks network/loopback by default; prompts on every `git push`, `ssh`, `docker`, `curl`, or package install | Runs allowlisted host CLIs with full network/loopback access and zero repetitive popups |
-| **Local Credentials** | Isolated sandbox `$HOME` cannot read `~/.ssh/config`, SSH keys, Git/`gh` login, or local DBs | Reuses your real local SSH keys, Git/`gh`/`glab` auth, and read-only SQL databases |
+| **Local Dev Environment** | Isolated sandbox `$HOME` cannot see your local Git/`gh` setup, SSH host aliases, or local DBs | Seamlessly reuses your existing local Git/`gh`/`glab`, SSH host config, and read-only SQL databases (never reads private key files; auto-redacts sensitive output) |
 | **Global Skills** | Cannot read user-installed global skills outside the sandbox | Scans & loads skills across `~/.agents`, `~/.codex`, `~/.claude`, `~/.gemini`, and `~/.grok` |
 | **Cross-Project Access** | Connected folders are isolated per folder | `--roots` applies recursively — point it to a parent folder (e.g. `~/Code`) so sibling projects can access each other |
 | **Browser Automation** | Built-in browser control is limited to Gemini's own Chrome channel | Use any local browser automation tool (built-in zero-dependency Chrome/Edge **CDP**, etc.), **especially recommended with `ego-browser` (ego-lite)** *(user-installed)* for fast session reuse |
@@ -111,6 +111,8 @@ No Cloudflare domain? Test in 1 minute with two terminals:
 ---
 
 ### Mode 2: Local MCP (Zero-Config Offline)
+
+> **No background daemon or `cloudflared` needed** — just fill in the form below once, and Gemini App will automatically start and stop the local process for you.
 
 1. Open Gemini **Settings → Connectors → `+ Custom` → `Local MCP`** and fill in all four fields:
    - **Name**: `Dev-Bridge-Mcp` *(or any name you prefer)*
@@ -223,6 +225,6 @@ sequenceDiagram
 
 ## Author
 
-Built by **Eynan Du** — follow updates & AI engineering notes on X (Twitter):
+Built by **Eynan** — follow updates & AI engineering notes on X (Twitter):
 
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
