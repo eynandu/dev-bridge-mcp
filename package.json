@@ -2,7 +2,7 @@
   "name": "dev-bridge-mcp",
   "version": "1.13.0",
   "description": "Zero-dependency cross-platform (macOS / Windows / Linux) local engineering, ops, Chrome/Edge CDP browser automation, multi-directory global skills, host-bridge & long-horizon planning MCP server.",
-  "author": "Eynan Du",
+  "author": "Eynan",
   "license": "MIT",
   "type": "module",
   "os": [
