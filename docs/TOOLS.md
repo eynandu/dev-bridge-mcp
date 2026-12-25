@@ -21,26 +21,72 @@
 | `db` | 2 | `db_schema`, `db_query` (strictly read-only SQL; blocks writes & DDL). |
 | `docker` | 3 | `docker_ps`, `docker_logs`, `docker_compose` (safe lifecycle commands). |
 
-## CLI Flags & Environment Variables
+## 1. One-Click Remote Setup CLI (`setup:remote` / `dev-bridge-setup`)
 
-| CLI Flag | Environment Variable | Description & Default |
+Usage: `npm run setup:remote -- [install|status|restart|uninstall|help] [options]`
+
+> Note: The `--` separator is required when invoking via `npm run` so npm forwards flags (such as `--port` and `--roots`) to the setup script instead of consuming them itself. Running `npm run setup:remote` with no flags launches the interactive wizard.
+
+### Subcommands
+
+- `install` (default): Configures OS auto-start daemons (macOS `LaunchAgent`, Windows 11 Scheduled Task, Linux `systemd --user`) and optional Cloudflare Named Tunnel.
+- `status`: Checks running daemon status and queries local `/health`.
+- `restart`: Restarts HTTP server and tunnel daemons cleanly (stateless OAuth tokens remain valid).
+- `uninstall`: Stops and removes all generated auto-start services and launcher scripts.
+- `help`: Prints CLI usage.
+
+### Setup Options
+
+| CLI Flag | Default | Description |
 | --- | --- | --- |
-| `--roots <dir1,dir2>` | `DEV_BRIDGE_ROOTS` | Comma-separated allowed workspace root directories |
-| `--modules <list>` | `DEV_BRIDGE_MODULES` | Enabled modules (default: all 12) |
-| `--skills-dirs <d1,d2>` | `DEV_BRIDGE_SKILLS_DIRS` | Priority-ordered global skills directories |
-| `--config <path>` | `DEV_BRIDGE_CONFIG` | Hot-reloaded config file (default: `~/.dev-bridge-mcp/config.json`) |
-| `--ssh-hosts <h1,h2>` | `DEV_BRIDGE_SSH_HOSTS` | Optional SSH host allowlist |
-| `--allow-bins <b1,b2>` | `DEV_BRIDGE_ALLOW_BINS` | Extra executables to add to `cmd_exec` allowlist |
-| `--audit-log <path>` | `DEV_BRIDGE_AUDIT_LOG` | Audit log path (default: `~/.dev-bridge-mcp/audit.jsonl`) |
-| — | `DEV_BRIDGE_PLANS_DIR` | Planner storage dir (default: `~/.dev-bridge-mcp/plans`) |
-| — | `DEV_BRIDGE_JOBS_DIR` | Persistent jobs ledger dir (default: `~/.dev-bridge-mcp/jobs`) |
-| — | `DEV_BRIDGE_CDP_PORT` | Chrome/Edge CDP port (default: `9222`) |
-| — | `DEV_BRIDGE_CDP_PROFILE_DIR` | Isolated Chrome/Edge CDP profile dir |
-| — | `DEV_BRIDGE_EGO_PORT` | macOS host-bridge port (default: `47891`) |
-| — | `DEV_BRIDGE_EGO_AUTO_BOOTSTRAP` | Set to `0` to disable automatic host-bridge bootstrap |
-| `--host <addr>` | `DEV_BRIDGE_HTTP_HOST` | Remote HTTP bind address (default: `127.0.0.1`) |
-| `--port <num>` | `DEV_BRIDGE_HTTP_PORT` | Remote HTTP port (default: `47892`) |
-| `--client-id <id>` | `DEV_BRIDGE_OAUTH_CLIENT_ID` | Remote HTTP OAuth 2.0 Client ID |
-| `--client-secret <sec>` | `DEV_BRIDGE_OAUTH_CLIENT_SECRET` | Remote HTTP OAuth 2.0 Client Secret |
-| `--auth-token <tok>` | `DEV_BRIDGE_HTTP_TOKEN` | Static Bearer / Secret Path token (auto-generated if OAuth unset) |
-| `--no-auth` | `DEV_BRIDGE_HTTP_NO_AUTH` | Set `1` to disable HTTP auth (local-only debug; never use with tunnels) |
+| `--roots <dir1,dir2>` | User home (`~`) | Comma-separated allowed workspace root directories |
+| `--port <num>` | `47892` | Local loopback HTTP port |
+| `--host <addr>` | `127.0.0.1` | Bind address (loopback only by default) |
+| `--ssh-hosts <h1,h2>` | None (unrestricted) | Optional comma-separated SSH Host allowlist from `~/.ssh/config` |
+| `--client-id <id>` | `dev-bridge-<os>` | OAuth 2.0 Client ID (e.g. `dev-bridge-mac`, `dev-bridge-win`) |
+| `--client-secret <sec>` | Auto-generated `dbm_...` | OAuth 2.0 Client Secret & stateless HMAC-SHA256 signing key |
+| `--domain <hostname>` | None (local-only) | Optional Cloudflare custom domain (auto-creates/reuses Named Tunnel + DNS route) |
+| `--tunnel <name>` | `dev-bridge-<os>` | Cloudflare Named Tunnel name (used when `--domain` is set) |
+| `--with-ego` | `false` | (macOS only) Also install `ego-host-bridge` LaunchAgent |
+| `--dry-run` | `false` | Preview generated service/tunnel files without modifying the OS |
+| `-y`, `--yes` | `false` | Non-interactive mode; accept CLI flags and defaults without prompting |
+| `-h`, `--help` | `false` | Show CLI help |
+
+## 2. Local Stdio (`dev-bridge-mcp`) & Shared Core Parameters
+
+Applies to both **Local Stdio** (`bin/dev-bridge-mcp.mjs`) and **Remote HTTP** (`bin/dev-bridge-http.mjs`). Both `--flag value` and `--flag=value` syntax are supported.
+
+| CLI Flag | Environment Variable | Default | Description |
+| --- | --- | --- | --- |
+| `--roots` / `--root <d1,d2>` | `DEV_BRIDGE_ROOTS` | `cwd`, `~/Code`, `~/Projects`, OS tmpdir | Comma-separated allowed workspace roots (OS tmpdir is always appended) |
+| `--modules <m1,m2>` | `DEV_BRIDGE_MODULES` | All 12 modules | Restrict enabled modules (`git,runner,process,jobs,ssh,http,db,docker,planner,skills,ego,cdp`) |
+| `--config <path>` | `DEV_BRIDGE_CONFIG` | `~/.dev-bridge-mcp/config.json` | JSON config file path (**hot-reloaded** on disk change without restarting MCP) |
+| `--ssh-hosts <h1,h2>` | `DEV_BRIDGE_SSH_HOSTS` | Unrestricted | Optional SSH Host alias allowlist for `ssh_exec` / `ssh_sync` |
+| `--allow-bins <b1,b2>` | `DEV_BRIDGE_ALLOW_BINS` | 40+ built-in dev CLIs | Extra executable names added to the `cmd_exec` allowlist |
+| `--skills-dirs` / `--skills-dir <d1,d2>` | `DEV_BRIDGE_SKILLS_DIRS` | `~/.agents`, `.codex`, `.claude`, `.gemini`, `.grok` `skills` | Priority-ordered global skills directories (first wins on duplicate names) |
+| `--audit-log <path>` | `DEV_BRIDGE_AUDIT_LOG` | `~/.dev-bridge-mcp/audit.jsonl` | Structured JSONL audit log path |
+| — | `DEV_BRIDGE_PLANS_DIR` | `~/.dev-bridge-mcp/plans` | Persistent DAG planner storage directory |
+| — | `DEV_BRIDGE_JOBS_DIR` | `~/.dev-bridge-mcp/jobs` | Detached async jobs ledger and log directory |
+| — | `DEV_BRIDGE_CDP_PORT` | `9222` | Chrome/Edge CDP debugging port |
+| — | `DEV_BRIDGE_CDP_PROFILE_DIR` | `~/.dev-bridge-mcp/chrome-cdp-profile` | Isolated persistent Chrome/Edge CDP profile directory |
+| — | `DEV_BRIDGE_EGO_PORT` | `47891` | macOS `ego-host-bridge` local daemon port |
+| — | `DEV_BRIDGE_EGO_AUTO_BOOTSTRAP` | `1` (enabled) | Set to `0` to disable automatic `ego-host-bridge` bootstrap |
+
+## 3. Remote HTTP Server Parameters (`dev-bridge-http`)
+
+In addition to all shared core parameters above, `bin/dev-bridge-http.mjs` accepts:
+
+| CLI Flag | Environment Variable | Default | Description |
+| --- | --- | --- | --- |
+| `--host <addr>` | `DEV_BRIDGE_HTTP_HOST` | `127.0.0.1` | Local HTTP bind address |
+| `--port <num>` | `DEV_BRIDGE_HTTP_PORT` | `47892` | Local HTTP port |
+| `--client-id <id>` | `DEV_BRIDGE_OAUTH_CLIENT_ID` | Empty | OAuth 2.0 Client ID (enables stateless HMAC-SHA256 OAuth mode; 30d access / 180d refresh) |
+| `--client-secret <sec>` | `DEV_BRIDGE_OAUTH_CLIENT_SECRET` | Empty | OAuth 2.0 Client Secret |
+| `--auth-token <tok>` | `DEV_BRIDGE_HTTP_TOKEN` | Random token if OAuth unset | Static Bearer / URL path token (`/mcp/<token>`) |
+| `--no-auth` | `DEV_BRIDGE_HTTP_NO_AUTH=1` | `false` | Disable HTTP auth (loopback debugging only; never expose via tunnels) |
+
+### Configuration Precedence
+
+`CLI flags` > `Environment variables` > `~/.dev-bridge-mcp/config.json` > `Built-in defaults`.
+
+For day-to-day updates (adding workspace roots, SSH allowlists, HTTP services, or DB aliases), editing `~/.dev-bridge-mcp/config.json` is recommended because changes hot-reload automatically on the next tool call.

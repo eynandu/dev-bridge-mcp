@@ -127,6 +127,23 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 完成后，打开 Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**，粘贴终端打印的 **Server URL**、**Client ID**、**Client secret** 点击 **Next** 即可。
 
+<details>
+<summary>查看 <code>setup:remote</code> 常用参数（<code>npm run</code> 后的 <code>--</code> 不可省略）</summary>
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--roots <目录1,目录2>` | `~` | 允许读写和执行命令的工作区白名单（逗号分隔） |
+| `--port <端口>` / `--host <地址>` | `47892` / `127.0.0.1` | 本地回环 HTTP 监听端口与地址 |
+| `--domain <域名>` / `--tunnel <名称>` | 空 / `dev-bridge-<os>` | Cloudflare 自定义域名与 Named Tunnel 名称 |
+| `--client-id` / `--client-secret` | `dev-bridge-<os>` / 自动生成 `dbm_...` | OAuth 2.0 凭证与无状态 Token 签名密钥 |
+| `--ssh-hosts <主机1,主机2>` | 不限制 | 可选 SSH Host 别名白名单 |
+| `--with-ego` | `false` | 仅 macOS：同时安装 `ego-host-bridge` 自启守护进程 |
+| `--dry-run` / `-y, --yes` | `false` | 仅预览生成文件 / 非交互跳过提问 |
+
+全部命令行参数、环境变量与热重载规则详见 [`docs/TOOLS.md`](./docs/TOOLS.md)。
+
+</details>
+
 > **免域名快速试连**：终端 1 运行 `node ./bin/dev-bridge-http.mjs --port 47892 --roots /path/to/workspace`，终端 2 运行 `cloudflared tunnel --url` 指向本机 `47892` 端口，将临时域名拼接服务端打印的 `/mcp/<token>` 填入即可 1 分钟体验。
 
 ### 模式二：Local MCP（Stdio，30 秒零配置纯本地）
@@ -137,6 +154,7 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
    - **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
    - **Linux**：`/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
 3. 在连接器权限页将「写入/删除」设为 **Always allow** 即可免弹窗。macOS 如需在沙盒内调用 `ego-browser`/`lark-cli`/`colab`，运行一次 `npm run install:ego-bridge`。
+4. 常用本地模式参数：`--roots`（工作区白名单）、`--modules`（按需启用模块）、`--ssh-hosts`（SSH 白名单）、`--allow-bins`（追加允许命令）、`--skills-dirs`（全局 Skills 目录）、`--config`（热重载 JSON 配置）。优先级：`命令行参数 > 环境变量 > ~/.dev-bridge-mcp/config.json > 默认值`，完整清单见 [`docs/TOOLS.md`](./docs/TOOLS.md)。
 
 ---
 
