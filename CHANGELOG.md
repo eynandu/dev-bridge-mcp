@@ -4,6 +4,17 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-25
+
+### Added
+- **跨平台一键远程部署向导（`bin/setup-remote.mjs` + `src/remote-setup.mjs`）**：新增 `npm run setup:remote` / `dev-bridge-setup`，零依赖自动生成强随机 OAuth 密钥、配置 Cloudflare Named Tunnel（`protocol: quic`）并注册系统级开机自启服务（macOS `LaunchAgent` / Windows 无黑窗 `.vbs` + 计划任务 / Linux `systemd --user`），内置 `status` / `restart` / `uninstall` / `--dry-run`。
+- **无状态 HMAC-SHA256 OAuth 2.0 Token（`src/http-server.mjs`）**：`access_token`（30 天）与 `refresh_token`（180 天）改用基于 `client_secret` 的无状态签名校验，服务重启或主机重启后客户端无需重新授权。
+- **开源发布工程化**：补齐 macOS / Windows / Linux 三端 GitHub Actions CI、`SECURITY.md`、`CONTRIBUTING.md`、Issue 模板、英文主 `README.md` + `README.zh-CN.md` 双语文档与 `docs/` 模块文档。
+
+### Fixed
+- **修复 Stdio 孤儿进程空转 100% CPU（`src/server.mjs`）**：在 `stdin` 关闭/异常、`stdout` `EPIPE` 及终止信号触发时统一执行 `exitCleanly()` 退出进程。
+- **修复 CDP 无头浏览器进程树泄漏（`src/proc.mjs` + `src/tools/cdp.mjs`）**：扩展 `killProcessTree` 同时支持 `ChildProcess` 对象与数字 PID，并在 `cdp_launch(action="stop")` 中补充按 PID 兜底回收。
+
 ## [1.12.0] - 2026-12-21
 
 ### Added
@@ -82,7 +93,7 @@ All notable changes to `dev-bridge-mcp` are documented in this file.
 ### Added & Improved
 - **飞书 CLI（`lark-cli`）宿主机桥接支持**：宿主机守护进程 `bin/ego-host-bridge.mjs` 升级为通用白名单命令桥接（支持 `ego-browser`、`lark-cli`、`cua-driver`、`gh`），`cmd_exec` 自动识别并将 `lark-cli` 路由至沙盒外宿主机执行，直接复用 macOS Keychain 登录态，彻底消除 `keychain Get failed` 报错。
 - **`DEFAULT_ALLOWED_BINS` 与 `env_doctor`**：新增 `lark-cli` 与 `cua-driver` 默认白名单及可用性检测。
-- **SSH 别名容错**：`ssh_exec` / `ssh_sync` 自动在 `~/.ssh/config` 中对中划线/下划线进行唯一等价匹配（例如 `mini-win11` 自动解析为 `mini_win11`）。
+- **SSH 别名容错**：`ssh_exec` / `ssh_sync` 自动在 `~/.ssh/config` 中对中划线/下划线进行唯一等价匹配（例如 `dev-win11` 自动解析为 `dev_win11`）。
 - 保持 40 个工具名不变，Gemini App 无需删除重配 MCP。
 
 ## [1.5.1] - 2026-12-17

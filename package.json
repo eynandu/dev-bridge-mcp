@@ -1,7 +1,8 @@
 {
   "name": "dev-bridge-mcp",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Zero-dependency cross-platform (macOS / Windows / Linux) local engineering, ops, Chrome/Edge CDP browser automation, multi-directory global skills, host-bridge & long-horizon planning MCP server.",
+  "author": "Eynan Du",
   "license": "MIT",
   "type": "module",
   "os": [
@@ -9,6 +10,21 @@
     "win32",
     "linux"
   ],
+  "files": [
+    "bin/",
+    "src/",
+    "docs/",
+    "config.example.json",
+    "LICENSE",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "homepage": "https://github.com/eynandu/dev-bridge-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/eynandu/dev-bridge-mcp/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/eynandu/dev-bridge-mcp.git"

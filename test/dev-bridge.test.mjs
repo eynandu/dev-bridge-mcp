@@ -73,7 +73,7 @@ test('Stdio JSON-RPC: initialize & tools/list expose 47 tools all with destructi
 
   assert.equal(responses.length, 2);
   assert.equal(responses[0].result.serverInfo.name, 'dev-bridge-mcp');
-  assert.equal(responses[0].result.serverInfo.version, '1.12.0');
+  assert.equal(responses[0].result.serverInfo.version, '1.13.0');
   const tools = responses[1].result.tools;
   assert.equal(tools.length, 47);
   for (const tool of tools) {
@@ -272,9 +272,9 @@ test('Guardrails: blocked commands, SSH destructive commands, DB read-only SQL, 
   assert.doesNotMatch(redacted, /super_secret_token_123456/);
   assert.doesNotMatch(redacted, /ghp_1234567890/);
 
-  const resolved = resolveSshHostAlias('mini-win11', ['mini_win11', 'vps-ali']);
-  assert.equal(resolved.host, 'mini_win11');
-  assert.equal(resolved.resolvedFrom, 'mini-win11');
+  const resolved = resolveSshHostAlias('dev-win11', ['dev_win11', 'staging-box']);
+  assert.equal(resolved.host, 'dev_win11');
+  assert.equal(resolved.resolvedFrom, 'dev-win11');
   assert.equal(config.allowedBins.includes('colab'), true);
 });
 
@@ -772,7 +772,7 @@ test('Streamable HTTP Remote MCP: OAuth2 discovery, 401 WWW-Authenticate, token 
   const sessionId = initRes.headers.get('mcp-session-id');
   assert.ok(sessionId);
   const initBody = await initRes.json();
-  assert.equal(initBody.result.serverInfo.version, '1.12.0');
+  assert.equal(initBody.result.serverInfo.version, '1.13.0');
 
   // tools/list
   const listRes = await fetch(`${base}/mcp`, {

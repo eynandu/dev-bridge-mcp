@@ -324,14 +324,15 @@ async function collectInteractiveOptions(opts) {
   return opts;
 }
 
-function ensureCloudflaredTunnel({ cloudflaredPath, tunnelName, domain, port, host, homeDir, dryRun }) {
-  const cfDir = path.join(homeDir, '.cloudflared');
-  const certPath = path.join(cfDir, 'cert.pem');
-  const configPath = path.join(cfDir, 'config.yml');
+function ensureCloudflaredTunnel({ cloudflaredPath, tunnelName, domain, port, host, homeDir, dryRun, platform = process.platform }) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const cfDir = p.join(homeDir, '.cloudflared');
+  const certPath = p.join(cfDir, 'cert.pem');
+  const configPath = p.join(cfDir, 'config.yml');
 
   if (dryRun) {
     const fakeUuid = '<your-tunnel-uuid>';
-    const credPath = path.join(cfDir, `${fakeUuid}.json`);
+    const credPath = p.join(cfDir, `${fakeUuid}.json`);
     return {
       tunnelId: fakeUuid,
       configPath,
@@ -563,9 +564,10 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
   await collectInteractiveOptions(opts);
   if (!opts.clientSecret) opts.clientSecret = generateClientSecret();
 
-  const dataDir = path.join(homeDir, '.dev-bridge-mcp');
-  const httpLogPath = path.join(dataDir, 'http-server.log');
-  const cfdLogPath = path.join(dataDir, 'cloudflared.log');
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const dataDir = p.join(homeDir, '.dev-bridge-mcp');
+  const httpLogPath = p.join(dataDir, 'http-server.log');
+  const cfdLogPath = p.join(dataDir, 'cloudflared.log');
   const nodePath = process.execPath;
 
   let cloudflaredPath = null;
@@ -594,6 +596,7 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
       host: opts.host,
       homeDir,
       dryRun: opts.dryRun,
+      platform,
     });
   }
 
@@ -649,8 +652,8 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
       }
     }
   } else if (platform === 'win32') {
-    const httpCmdPath = path.join(dataDir, 'start-http.cmd');
-    const httpVbsPath = path.join(dataDir, 'start-http.vbs');
+    const httpCmdPath = p.join(dataDir, 'start-http.cmd');
+    const httpVbsPath = p.join(dataDir, 'start-http.vbs');
     const httpScripts = buildWindowsLaunchScripts({
       exePath: nodePath,
       args: buildHttpServerArgs({
@@ -669,8 +672,8 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
 
     let cfdVbsPath = '';
     if (cfResult) {
-      const cfdCmdPath = path.join(dataDir, 'start-cloudflared.cmd');
-      cfdVbsPath = path.join(dataDir, 'start-cloudflared.vbs');
+      const cfdCmdPath = p.join(dataDir, 'start-cloudflared.cmd');
+      cfdVbsPath = p.join(dataDir, 'start-cloudflared.vbs');
       const cfdScripts = buildWindowsLaunchScripts({
         exePath: cloudflaredPath || 'cloudflared.exe',
         args: ['tunnel', '--config', cfResult.configPath, '--protocol', 'quic', 'run', opts.tunnel],
