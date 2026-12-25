@@ -1,7 +1,6 @@
 # dev-bridge-mcp
 
 [![CI](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
 [English](./README.md) | **简体中文**
@@ -190,6 +189,4 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
-## License
 
-[MIT](./LICENSE)

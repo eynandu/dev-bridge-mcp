@@ -1,7 +1,6 @@
 # dev-bridge-mcp
 
 [![CI](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
 **English** | [简体中文](./README.zh-CN.md)
@@ -190,6 +189,4 @@ Built by **Eynan Du** — follow updates & AI engineering notes on X (Twitter):
 
 [![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
-## License
 
-[MIT](./LICENSE)
