@@ -24,7 +24,7 @@ Gemini App's built-in local environment is heavily sandboxed by design. `dev-bri
 | **Browser Automation** | Built-in browser control is limited to Gemini's own Chrome channel | Use any local browser automation tool (built-in zero-dependency Chrome/Edge **CDP**, etc.), **especially recommended with `ego-browser` (ego-lite)** *(user-installed)* for fast session reuse |
 | **Desktop Apps (Computer Use)** | Built-in Computer Use is limited to third-party apps (cannot drive built-in OS apps) and relies on slower visual clicking | **Recommended with `cua-driver`** *(user-installed, natively allowlisted)* to drive both third-party and **built-in OS apps** cleanly and at much higher speed than built-in Computer Use |
 | **Long Commands** | Heavy commands time out in a single turn | Background process & async job polling (`proc_wait`, `job_submit`, `job_status`) detach long tasks and read logs/exit codes on demand |
-| **Multi-Device & Schedules** | Local MCP only works on the current desktop | **Cloud MCP** bridges your **powered-on, online** machine to Desktop, Web, Mobile, and Scheduled Actions via Cloudflare Tunnel + stateless OAuth 2.0 |
+| **Multi-Device & Schedules** | Local MCP only works on the current desktop | **Cloud MCP** bridges your **powered-on, online** machine to Desktop, Web, Mobile (and other devices signed in with the same account), and Scheduled Actions via Cloudflare Tunnel + stateless OAuth 2.0 |
 
 > **Note on optional integrations**: Built-in Chrome/Edge **CDP** works out of the box with zero extra installs. Optional tools like **`ego-browser` (ego-lite)** and **`cua-driver`** (along with their skills) are installed separately by the user — `dev-bridge-mcp` detects and bridges them automatically once installed.
 
@@ -160,6 +160,12 @@ Both `npm run setup:remote -- <flags>` *(the `--` separator is required by `npm`
 Precedence: `CLI flags > Environment variables > ~/.dev-bridge-mcp/config.json > Defaults`. Full flag & env reference: [`docs/TOOLS.md`](./docs/TOOLS.md).
 
 ---
+
+## Verified Entry Points & Use Cases
+
+- **Sidebar Agent**: Verified working in the **Agent** entry provided in the Gemini App sidebar.
+- **Chat & Task Modes**: Works in both **Chat** and **Task** modes inside the main composer.
+- **Cross-Device & Remote Access**: As long as the host PC is powered on with MCP configured, you can invoke your local environment not only on the host machine, but also on **Mobile** and **other devices signed in with the same account**.
 
 ## Architecture
 
