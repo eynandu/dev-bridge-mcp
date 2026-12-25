@@ -14,6 +14,7 @@ import {
   buildMacCloudflaredPlist,
   buildMacHttpPlist,
   buildWindowsLaunchScripts,
+  extractExistingClientSecret,
   parseSetupArgs,
   runRemoteSetup,
 } from '../src/remote-setup.mjs';
@@ -859,6 +860,7 @@ test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task 
   assert.match(macDry.generated[0].path, /LaunchAgents\/io\.dev-bridge-mcp\.http\.plist$/);
   assert.match(macDry.generated[0].content, /<key>KeepAlive<\/key><true\/>/);
   assert.match(macDry.generated[1].path, /LaunchAgents\/io\.dev-bridge-mcp\.cloudflared\.plist$/);
+  assert.match(macDry.cfResult.configPath, /\.cloudflared\/dev-bridge-mac\.yml$/);
 
   const winDry = await runRemoteSetup(
     ['--roots', 'C:\\Users\\demo\\Code', '--domain', winHost, '--client-id', 'win-id', '--client-secret', 'dbm_test123', '--dry-run'],
@@ -866,8 +868,10 @@ test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task 
   );
   assert.equal(winDry.ok, true);
   assert.equal(winDry.generated.length, 4);
+  assert.match(winDry.generated[0].content, /:loop[\s\S]*goto loop/);
   assert.match(winDry.generated[1].content, /WScript\.Shell/);
   assert.match(winDry.generated[3].content, /start-cloudflared\.cmd/);
+  assert.match(winDry.cfResult.configPath, /\.cloudflared\\dev-bridge-win\.yml$/);
 
   const linuxDry = await runRemoteSetup(
     ['--roots', '/home/demo/code', '--domain', linuxHost, '--client-id', 'linux-id', '--client-secret', 'dbm_test123', '--dry-run'],
@@ -877,6 +881,21 @@ test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task 
   assert.equal(linuxDry.generated.length, 2);
   assert.match(linuxDry.generated[0].content, /Restart=always/);
   assert.match(linuxDry.generated[1].path, /dev-bridge-cloudflared\.service$/);
+  assert.match(linuxDry.cfResult.configPath, /\.cloudflared\/dev-bridge-linux\.yml$/);
+
+  // Verify existing OAuth client_secret is preserved across re-runs
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-bridge-secret-'));
+  try {
+    const macPlistDir = path.join(tmpHome, 'Library', 'LaunchAgents');
+    fs.mkdirSync(macPlistDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(macPlistDir, 'io.dev-bridge-mcp.http.plist'),
+      buildMacHttpPlist({ nodePath: '/usr/bin/node', homeDir: tmpHome, logPath: '/tmp/a.log', clientId: 'a', clientSecret: 'dbm_keep_me_123' })
+    );
+    assert.equal(extractExistingClientSecret(tmpHome, 'darwin'), 'dbm_keep_me_123');
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 
   const plist = buildMacHttpPlist({ nodePath: '/usr/bin/node', homeDir: '/Users/demo', logPath: '/tmp/a.log', clientId: 'a', clientSecret: 'b' });
   assert.match(plist, /io\.dev-bridge-mcp\.http/);
@@ -884,6 +903,7 @@ test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task 
   assert.match(cfdPlist, /--protocol<\/string>\s*<string>quic<\/string>/);
   const winScripts = buildWindowsLaunchScripts({ exePath: 'node.exe', args: ['a.mjs'], logPath: 'C:\\a.log', cmdPath: 'C:\\a.cmd' });
   assert.match(winScripts.cmdContent, /node\.exe a\.mjs/);
+  assert.match(winScripts.cmdContent, /:loop/);
   const unit = buildLinuxSystemdUnit({ description: 'Demo', exePath: '/usr/bin/node', args: ['a.mjs'], homeDir: '/home/demo', logPath: '/tmp/a.log' });
   assert.match(unit, /WantedBy=default\.target/);
 });

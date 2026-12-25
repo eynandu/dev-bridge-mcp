@@ -194,7 +194,10 @@ export function buildWindowsLaunchScripts({ exePath, args = [], logPath, cmdPath
   const cmdContent = [
     '@echo off',
     'setlocal',
+    ':loop',
     `${commandLine} >> ${cmdQuote(logPath)} 2>&1`,
+    'timeout /t 3 /nobreak >nul',
+    'goto loop',
     '',
   ].join('\r\n');
 
@@ -206,6 +209,40 @@ export function buildWindowsLaunchScripts({ exePath, args = [], logPath, cmdPath
   ].join('\r\n');
 
   return { cmdContent, vbsContent };
+}
+
+export function extractExistingClientSecret(homeDir = os.homedir(), platform = process.platform) {
+  try {
+    if (platform === 'darwin') {
+      const plist = path.join(homeDir, 'Library', 'LaunchAgents', `${MAC_HTTP_LABEL}.plist`);
+      if (!fs.existsSync(plist)) return '';
+      const raw = fs.readFileSync(plist, 'utf8');
+      const m = raw.match(/<string>--client-secret<\/string>\s*<string>([^<]+)<\/string>/);
+      return m ? m[1].trim() : '';
+    }
+    if (platform === 'win32') {
+      const cmd = path.join(homeDir, '.dev-bridge-mcp', 'start-http.cmd');
+      if (!fs.existsSync(cmd)) return '';
+      const raw = fs.readFileSync(cmd, 'utf8');
+      const m = raw.match(/--client-secret\s+"?([^"\s\r\n]+)"?/);
+      return m ? m[1].trim() : '';
+    }
+    const unit = path.join(homeDir, '.config', 'systemd', 'user', LINUX_HTTP_UNIT);
+    if (!fs.existsSync(unit)) return '';
+    const raw = fs.readFileSync(unit, 'utf8');
+    const m = raw.match(/--client-secret\s+"?([^"\s\r\n]+)"?/);
+    return m ? m[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function stopWindowsProcessesByMarkers(markers = []) {
+  const valid = markers.filter(Boolean);
+  if (valid.length === 0) return;
+  const conditions = valid.map((m) => `$_.CommandLine -like '*${String(m).replace(/'/g, "''")}*'`).join(' -or ');
+  const psScript = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and (${conditions}) } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }`;
+  spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], { windowsHide: true });
 }
 
 export function buildLinuxSystemdUnit({ description, exePath, args = [], homeDir, logPath }) {
@@ -328,7 +365,7 @@ function ensureCloudflaredTunnel({ cloudflaredPath, tunnelName, domain, port, ho
   const p = platform === 'win32' ? path.win32 : path.posix;
   const cfDir = p.join(homeDir, '.cloudflared');
   const certPath = p.join(cfDir, 'cert.pem');
-  const configPath = p.join(cfDir, 'config.yml');
+  const configPath = p.join(cfDir, `dev-bridge-${defaultPlatformSlug(platform)}.yml`);
 
   if (dryRun) {
     const fakeUuid = '<your-tunnel-uuid>';
@@ -452,6 +489,7 @@ function runRestart(homeDir = os.homedir(), platform = process.platform) {
 
   if (platform === 'win32') {
     const dataDir = path.join(homeDir, '.dev-bridge-mcp');
+    stopWindowsProcessesByMarkers(['start-http.cmd', 'dev-bridge-http.mjs', 'start-cloudflared.cmd', 'dev-bridge-win.yml']);
     for (const [task, vbsName] of [
       [WIN_HTTP_TASK, 'start-http.vbs'],
       [WIN_CFD_TASK, 'start-cloudflared.vbs'],
@@ -493,6 +531,7 @@ function runUninstall(homeDir = os.homedir(), platform = process.platform) {
 
   if (platform === 'win32') {
     const dataDir = path.join(homeDir, '.dev-bridge-mcp');
+    stopWindowsProcessesByMarkers(['start-http.cmd', 'dev-bridge-http.mjs', 'start-cloudflared.cmd', 'dev-bridge-win.yml']);
     for (const task of [WIN_HTTP_TASK, WIN_CFD_TASK]) {
       spawnSync('schtasks', ['/End', '/TN', task], { windowsHide: true });
       const del = spawnSync('schtasks', ['/Delete', '/F', '/TN', task], { windowsHide: true });
@@ -561,6 +600,15 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
     return { ok: true, action: 'uninstall' };
   }
 
+  if (!opts.clientSecret) {
+    const existingSecret = extractExistingClientSecret(homeDir, platform);
+    if (existingSecret) {
+      opts.clientSecret = existingSecret;
+      if (!opts.dryRun) {
+        console.log('[setup] Reusing existing OAuth client_secret so active Gemini authorizations stay valid.');
+      }
+    }
+  }
   await collectInteractiveOptions(opts);
   if (!opts.clientSecret) opts.clientSecret = generateClientSecret();
 
@@ -573,9 +621,15 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
   let cloudflaredPath = null;
   let cfResult = null;
   if (opts.domain) {
+    const wingetLinksDir = process.env.LOCALAPPDATA
+      ? path.win32.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe')
+      : '';
+    const homeWingetLink = path.win32.join(homeDir, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe');
     cloudflaredPath = findBinary('cloudflared', [
       '/opt/homebrew/bin/cloudflared',
       '/usr/local/bin/cloudflared',
+      wingetLinksDir,
+      homeWingetLink,
       'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
       'C:\\Program Files\\cloudflared\\cloudflared.exe',
     ]);

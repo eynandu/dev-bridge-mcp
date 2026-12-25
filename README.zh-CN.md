@@ -97,22 +97,24 @@ Gemini App 现已同时支持 **Remote MCP** 与 **Local MCP**，按场景**二�
 
 ### 模式一：Remote MCP 一键全自动配置（macOS / Windows 11 / Linux，2 条命令）
 
+> **前置说明**：`--domain` 需要一个已托管在 Cloudflare DNS 下的域名（无域名请直接走下方「免域名快速试连」）。重复运行 `setup:remote` 时会自动复用原有的 OAuth `client_secret`，不会导致 Gemini 掉授权。
+
 **macOS**：
 ```bash
 brew install cloudflared
-npm run setup:remote -- --roots ~/Code --domain <your-domain> --with-ego
+npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
 ```
 
 **Windows 11（PowerShell / 终端）**：
 ```powershell
 winget install --id Cloudflare.cloudflared
-npm run setup:remote -- --roots C:\Users\<you>\Code --domain <your-domain>
+npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
 ```
-> 自动在 `%USERPROFILE%\.dev-bridge-mcp\` 生成无黑框 `.vbs` + `.cmd` 静默启动脚本，并注册开机自启计划任务（`DevBridgeMcpHttp` 与 `DevBridgeMcpCloudflared`）。Windows 无 macOS 沙盒限制，无需 `--with-ego`。
+> 自动在 `%USERPROFILE%\.dev-bridge-mcp\` 生成无黑框、带断线自重启的 `.vbs` + `.cmd` 静默启动脚本，并注册开机自启计划任务（`DevBridgeMcpHttp` 与 `DevBridgeMcpCloudflared`）。Windows 无 macOS 沙盒限制，无需 `--with-ego`。
 
 **Linux**：安装 `cloudflared` 后运行：
 ```bash
-npm run setup:remote -- --roots ~/code --domain <your-domain>
+npm run setup:remote -- -y --roots ~/code --domain <your-domain>
 ```
 > 自动写入并启用 `systemd --user` 常驻服务。
 
@@ -132,7 +134,7 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 ### 模式二：Local MCP（Stdio，30 秒零配置纯本地）
 
 1. 打开 Gemini **Settings → Connectors → `+ Custom` → `Local MCP`**，勾选 **`Allow full file access`**；
-2. 填入对应系统的启动命令（使用 `node` 绝对路径）：
+2. 填入对应系统的启动命令（使用 `node` 绝对路径；如果用 `nvm`/`fnm` 安装，请先在终端跑 `which node` 或 Windows `where.exe node` 查真实路径）：
    - **macOS（Apple Silicon）**：`/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace`（Intel Mac 改为 `/usr/local/bin/node`）
    - **Windows 11**：`"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
    - **Linux**：`/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`

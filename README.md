@@ -97,22 +97,24 @@ Gemini App supports both **Remote MCP** and **Local MCP (Stdio)**. Pick **one** 
 
 ### Mode 1: Remote MCP One-Click Setup (macOS / Windows 11 / Linux)
 
+> **Prerequisite**: `--domain` requires a domain whose DNS is managed by Cloudflare (no domain? See the **Quick Tunnel** option below). Re-running `setup:remote` automatically reuses your existing OAuth `client_secret` so Gemini stays authorized.
+
 **macOS (2 commands)**:
 ```bash
 brew install cloudflared
-npm run setup:remote -- --roots ~/Code --domain <your-domain> --with-ego
+npm run setup:remote -- -y --roots ~/Code --domain <your-domain> --with-ego
 ```
 
 **Windows 11 (PowerShell / Terminal, 2 commands)**:
 ```powershell
 winget install --id Cloudflare.cloudflared
-npm run setup:remote -- --roots C:\Users\<you>\Code --domain <your-domain>
+npm run setup:remote -- -y --roots C:\Users\<you>\Code --domain <your-domain>
 ```
-> Automatically creates windowless `.vbs` + `.cmd` launchers in `%USERPROFILE%\.dev-bridge-mcp\` and registers `ONLOGON` Scheduled Tasks (`DevBridgeMcpHttp` & `DevBridgeMcpCloudflared`). Windows has no macOS XPC sandbox, so `--with-ego` is not needed.
+> Automatically creates windowless auto-restarting `.vbs` + `.cmd` launchers in `%USERPROFILE%\.dev-bridge-mcp\` and registers `ONLOGON` Scheduled Tasks (`DevBridgeMcpHttp` & `DevBridgeMcpCloudflared`). Windows has no macOS XPC sandbox, so `--with-ego` is not needed.
 
 **Linux (2 commands)**: Install `cloudflared`, then run:
 ```bash
-npm run setup:remote -- --roots ~/code --domain <your-domain>
+npm run setup:remote -- -y --roots ~/code --domain <your-domain>
 ```
 > Automatically installs and enables `systemd --user` services.
 
@@ -132,7 +134,7 @@ Then open Gemini **Settings → Connectors → `+ Custom` → `Remote MCP`**, pa
 ### Mode 2: Local MCP (Stdio, Zero-Config Offline)
 
 1. Open Gemini **Settings → Connectors → `+ Custom` → `Local MCP`** and check **`Allow full file access`**.
-2. Enter the absolute `node` command for your OS:
+2. Enter the absolute `node` command for your OS (run `which node` on macOS/Linux or `where.exe node` on Windows if using `nvm`/`fnm`):
    - **macOS (Apple Silicon)**: `/opt/homebrew/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /path/to/workspace` (use `/usr/local/bin/node` on Intel Mac)
    - **Windows 11**: `"C:\Program Files\nodejs\node.exe" C:\path\to\dev-bridge-mcp\bin\dev-bridge-mcp.mjs --roots C:\Users\<you>\Code`
    - **Linux**: `/usr/bin/node /path/to/dev-bridge-mcp/bin/dev-bridge-mcp.mjs --roots /home/<you>/code`
