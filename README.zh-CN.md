@@ -63,6 +63,8 @@ npm test
 
 #### 1. 安装 `cloudflared` 并一键部署
 
+> **参数说明**：`--roots` 填你允许 Gemini 访问的项目根目录（对其下所有子目录递归生效，例如放多个项目的 `~/Code`）；`--domain` 填你已托管在 Cloudflare 下的自定义域名（如 `mcp.example.com`，没有域名见下方 Quick Tunnel）。
+
 **macOS**：
 ```bash
 brew install cloudflared

@@ -63,6 +63,8 @@ Open Gemini App **Settings → Connectors → `+ Custom`** (`Connect to an MCP s
 
 #### 1. Install `cloudflared` & Run Setup
 
+> **Quick flag guide**: `--roots` is the workspace root folder Gemini can access (applies recursively to all subdirectories, e.g. `~/Code` holding multiple projects); `--domain` is your custom domain managed by Cloudflare DNS (e.g. `mcp.example.com`; see Quick Tunnel below if you don't have one).
+
 **macOS**:
 ```bash
 brew install cloudflared
