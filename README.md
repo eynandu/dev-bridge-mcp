@@ -5,22 +5,23 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A **zero-dependency, cross-platform (macOS / Windows 11 / Linux)** local engineering & ops MCP server (v1.13.0) built specifically for **Gemini App**, supporting both **Cloud MCP (Streamable HTTP + Stateless OAuth 2.0)** and **Local MCP (Stdio)**. Ships with **12 modules / 47 tools** (Git, SSH, Docker, read-only SQL, built-in Chrome/Edge CDP & `ego-browser` / ego-lite, `cua-driver` desktop CLI bridge, multi-directory global skills, cross-directory workspace access, DAG planning, and background command tracking) — all with `destructiveHint: false`.
+A zero-dependency, cross-platform (**macOS / Windows 11 / Linux**) local engineering & ops MCP server (v1.13.0) built specifically for **Gemini App**. Supports both **Cloud MCP** (Streamable HTTP + Stateless OAuth 2.0) and **Local MCP** (Stdio), shipping **12 modules / 47 tools** (Git, SSH, Docker, read-only SQL, Chrome/Edge CDP & `ego-browser`/ego-lite, `cua-driver`, multi-directory global skills, cross-project workspace access, DAG planning, and background command tracking) — all with `destructiveHint: false`.
 
 ---
 
 ## Why dev-bridge-mcp? (Built for Gemini App)
 
-Gemini App's built-in local environment is heavily sandboxed by design, which creates six practical friction points for real engineering workflows:
+Gemini App's built-in local environment is heavily sandboxed by design, which creates seven practical friction points for real engineering workflows:
 
 | Gemini App Limitation | What `dev-bridge-mcp` Unlocks |
 | --- | --- |
 | **Network & loopback blocked by default** (repeated approval prompts for `git push`, `ssh`, `docker`, `curl`, package installs) | Runs allowlisted dev tools directly on your host with full network/loopback access and zero repetitive popups |
 | **Isolated sandbox `$HOME`** (cannot read `~/.ssh/config`, SSH keys, Git/`gh` auth, or global skills) | Reuses your real local SSH keys, Git credentials, `gh`/`glab` auth, local databases, and `~/.agents` / `.claude` / `.codex` skills |
 | **Connected folders are scoped per-folder** | **Cross-project workspace access**: `--roots` applies recursively to all subdirectories — point it to your parent workspace folder (e.g. `~/Code`) so working in `project-a` can seamlessly access sibling projects like `project-b` (while still blocking everything outside the root) |
-| **Built-in Computer Use is slow & limited for browser/OS apps** | Supports built-in Chrome/Edge **CDP** and **ego-browser (ego-lite)** for direct protocol-level browser automation (far faster than screenshot-based Computer Use), plus native **`cua-driver`** allowlist support to control installed third-party and built-in OS apps |
+| **Browser automation via visual Computer Use is slow & fragile** | Built-in Chrome/Edge **CDP** and optional **ego-browser (ego-lite)** operate directly at the protocol/DOM layer and reuse sessions — far faster and more reliable than screenshot-based Computer Use |
+| **Built-in Computer Use cannot drive built-in OS apps & has high latency** | Native **`cua-driver`** allowlist support drives both installed third-party software and **built-in OS apps** directly, with significantly higher efficiency than visual Computer Use |
 | **Long-running commands time out in a single turn** | Background process & async job helpers (`proc_wait`, `job_submit`, `job_status`) let you detach heavy commands and poll logs/exit status on demand |
-| **Local MCP only works on the current desktop** | **Cloud MCP** mode exposes your machine via Cloudflare Tunnel + stateless OAuth 2.0 so Gemini Desktop, Web, Mobile, and Scheduled Actions can all call it |
+| **Local MCP only works on the current desktop** | **Cloud MCP** mode exposes your **powered-on, online** machine via Cloudflare Tunnel + stateless OAuth 2.0 so Gemini Desktop, Web, Mobile, and Scheduled Actions can call it (auto-recovers after reboot with zero re-auth) |
 
 All 47 tools enforce five built-in guardrails (`shell: false`, symlink-safe workspace confinement, protected-branch & destructive-command blocking, secret redaction, `audit.jsonl` — see [`SECURITY.md`](./SECURITY.md)).
 
@@ -106,7 +107,7 @@ In Gemini App **Settings → Connectors → `+ Custom`**, the dialog **`Connect 
 
 | Dimension | Mode 1: Cloud MCP (Recommended) | Mode 2: Local MCP (Stdio) |
 | --- | --- | --- |
-| **Best for** | Desktop + Web + Mobile + Scheduled Actions | Single-machine offline desktop usage |
+| **Best for** | Desktop + Web + Mobile + Scheduled Actions (requires host PC powered on & online) | Single-machine offline desktop usage |
 | **Requirements** | Node.js 18+ & `cloudflared` | Node.js 18+ only |
 | **Persistence** | Auto-start OS daemons + stateless OAuth tokens (survives reboots) | Managed by desktop app lifecycle |
 

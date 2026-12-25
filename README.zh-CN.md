@@ -5,22 +5,23 @@
 
 [English](./README.md) | **简体中文**
 
-专为 **Gemini App** 打造的**零外部依赖、跨平台（macOS / Windows 11 / Linux）**本地工程与运维 MCP 服务器（v1.13.0）——同时支持 **Cloud MCP（Streamable HTTP + 无状态 OAuth 2.0）** 与 **Local MCP（Stdio）**，内置 **12 大模块 / 47 个工具**（Git、SSH、Docker、只读 SQL、Chrome/Edge CDP 与 `ego-browser` / ego-lite 浏览器自动化、`cua-driver` 桌面应用控制、多目录跨项目访问、全局 Skills、DAG 规划与后台任务状态轮询），全量声明 `destructiveHint: false`。
+专为 **Gemini App** 打造的零外部依赖、跨平台（macOS / Windows 11 / Linux）本地工程与运维 MCP 服务器（v1.13.0）。同时支持 **Cloud MCP**（Streamable HTTP + 无状态 OAuth 2.0）与 **Local MCP**（Stdio），内置 **12 大模块 / 47 个工具**（Git、SSH、Docker、只读 SQL、Chrome/Edge CDP 与 `ego-browser`/ego-lite 浏览器自动化、`cua-driver` 桌面应用控制、多目录跨项目访问、全局 Skills、DAG 规划与后台任务状态轮询），全量声明 `destructiveHint: false`。
 
 ---
 
 ## 为什么需要 dev-bridge-mcp？（专为补齐 Gemini App 工程短板）
 
-Gemini App 桌面端自带的本地环境出于安全沙箱设计，在实际工程与运维中存在六个高频痛点：
+Gemini App 桌面端自带的本地环境出于安全沙箱设计，在实际工程与运维中存在七个高频痛点：
 
 | Gemini App 原生局限 | 接入 `dev-bridge-mcp` 后实现的效果 |
 | --- | --- |
 | **默认阻断网络与回环访问**（执行 `git push`、`ssh`、`docker`、`curl`、装包频繁弹授权框） | 在宿主机直接运行白名单开发命令，完整支持网络与本机端口，日常免重复弹窗 |
 | **隔离的沙箱 `$HOME`**（读不到本机 `~/.ssh/config`、SSH 密钥、Git/`gh` 登录态与全局 Skills） | 原生复用本机 SSH 密钥、Git/GitHub CLI 凭证、本地数据库以及 `~/.agents` / `.claude` / `.codex` 技能库 |
 | **原生文件夹连接按单目录隔离** | **支持跨项目目录互通**：`--roots` 对其下所有二级及子目录递归生效——只需指定存放多个项目的公共父目录（如 `~/Code`），在 `project-a` 中就能直接访问 `project-b` 的代码与数据，同时严格拦截根目录外路径 |
-| **自带 Computer Use 效率偏低，且对系统自带软件受限** | 支持内置 Chrome/Edge **CDP** 与 **ego-browser（ego-lite）** 协议层直连浏览器（效率与稳定性远高于截屏点击式 Computer Use）；同时原生放行 **`cua-driver`** 操控本机已安装的各类第三方及系统自带应用 |
+| **浏览器操作依赖截屏式 Computer Use，速度慢且难复用登录态** | 支持内置 Chrome/Edge **CDP** 与可选 **ego-browser（ego-lite）**，通过协议/DOM 层直连浏览器并复用登录态，效率和稳定性远高于自带 Computer Use |
+| **原生桌面操控仅限第三方软件，不能操作系统自带应用且效率偏低** | 原生放行 **`cua-driver`**，可直接操控本机已安装的第三方应用及**系统自带软件**，弥补原生 App 的操控短板，执行效率明显高于界面自带 Computer Use |
 | **耗时命令在单轮对话中容易超时** | 提供后台进程与异步任务轮询工具（`proc_wait`、`job_submit`、`job_status`），把耗时命令丢进后台运行并按需查日志与退出码 |
-| **Local MCP 仅限当前桌面端使用** | **Cloud MCP** 模式通过 Cloudflare Tunnel + 无状态 OAuth 2.0 贯通桌面端、网页端、移动端与定时任务 |
+| **Local MCP 仅限当前桌面端使用** | **Cloud MCP** 模式在宿主机**开机联网**状态下通过 Cloudflare Tunnel + 无状态 OAuth 2.0 贯通桌面端、网页端、移动端与定时任务（关机/休眠期间不可达，重启电脑后自动恢复且免重授权） |
 
 全部 47 个工具均内置五道安全护栏（`shell: false`、工作区防软链逃逸、保护分支/危险命令/写 SQL 拦截、凭证脱敏、`audit.jsonl` 审计，详见 [`SECURITY.md`](./SECURITY.md)）。
 
@@ -106,7 +107,7 @@ sequenceDiagram
 
 | 维度 | 模式一：Cloud MCP（远程主力推荐） | 模式二：Local MCP（纯本地离线） |
 | --- | --- | --- |
-| **适用场景** | 桌面端 + 网页端 + 移动端 + 后台定时任务 | 仅单台电脑桌面端使用，纯本地离线 |
+| **适用场景** | 桌面端 + 网页端 + 移动端 + 后台定时任务（需宿主机开机联网） | 仅单台电脑桌面端使用，纯本地离线 |
 | **依赖条件** | Node.js 18+ + `cloudflared` | 仅 Node.js 18+ |
 | **重启体验** | 开机自启守护进程 + 无状态 HMAC Token（重启不掉授权） | 随桌面 App 自动启停 |
 
