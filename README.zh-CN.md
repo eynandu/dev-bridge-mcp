@@ -2,8 +2,9 @@
 
 [![CI](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
-[English](./README.md) | **简体中文** · 关注作者 X（Twitter）：[@eynandu](https://x.com/eynandu)
+[English](./README.md) | **简体中文**
 
 面向 **macOS / Windows 11 / Linux** 的**零外部依赖**本地工程与运维 MCP 服务器（v1.13.0）——同时支持 **Local Stdio** 与 **Remote Streamable HTTP + 无状态 OAuth 2.0**，内置 **12 大模块 / 47 个工具**（Git、SSH、Docker、数据库、内置 Chrome/Edge CDP 浏览器自动化、多目录全局 Skills、DAG 长程规划与持久化异步长任务），全量声明 `destructiveHint: false`。
 
@@ -185,7 +186,9 @@ npm run setup:remote -- --dry-run   # 仅预览生成的配置，不修改系统
 
 ## 作者
 
-由 **Eynan Du（杜逸南）** 维护，欢迎关注 X（Twitter）获取后续更新与 AI 工程实践分享：[@eynandu](https://x.com/eynandu)
+由 **Eynan Du（杜逸南）** 维护，欢迎关注 X（Twitter）获取后续更新与 AI 工程实践分享：
+
+[![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
 ## License
 

@@ -2,8 +2,9 @@
 
 [![CI](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/eynandu/dev-bridge-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
-**English** | [简体中文](./README.zh-CN.md) · Follow on X: [@eynandu](https://x.com/eynandu)
+**English** | [简体中文](./README.zh-CN.md)
 
 A **zero-dependency, cross-platform (macOS / Windows 11 / Linux)** local engineering & ops MCP server (v1.13.0) supporting both **Local Stdio** and **Remote Streamable HTTP + Stateless OAuth 2.0**. Ships with **12 modules / 47 tools** (Git, SSH, Docker, read-only SQL, built-in Chrome/Edge CDP browser automation, multi-directory global skills, DAG planning, and detached async jobs) — all with `destructiveHint: false`.
 
@@ -185,7 +186,9 @@ Precedence: `CLI flags > Environment variables > ~/.dev-bridge-mcp/config.json >
 
 ## Author
 
-Built by **Eynan Du** — follow updates & AI engineering notes on X (Twitter): [@eynandu](https://x.com/eynandu)
+Built by **Eynan Du** — follow updates & AI engineering notes on X (Twitter):
+
+[![Follow @eynandu on X](./docs/assets/follow-x.svg)](https://x.com/eynandu)
 
 ## License
 
