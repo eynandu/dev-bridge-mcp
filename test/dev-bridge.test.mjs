@@ -857,9 +857,9 @@ test('Remote setup CLI: dry-run generates valid macOS LaunchAgent, Windows Task 
   );
   assert.equal(macDry.ok, true);
   assert.equal(macDry.generated.length, 2);
-  assert.match(macDry.generated[0].path, /LaunchAgents\/io\.dev-bridge-mcp\.http\.plist$/);
+  assert.match(macDry.generated[0].path, /LaunchAgents[\\/]io\.dev-bridge-mcp\.http\.plist$/);
   assert.match(macDry.generated[0].content, /<key>KeepAlive<\/key><true\/>/);
-  assert.match(macDry.generated[1].path, /LaunchAgents\/io\.dev-bridge-mcp\.cloudflared\.plist$/);
+  assert.match(macDry.generated[1].path, /LaunchAgents[\\/]io\.dev-bridge-mcp\.cloudflared\.plist$/);
   assert.match(macDry.cfResult.configPath, /\.cloudflared\/dev-bridge-mac\.yml$/);
 
   const winDry = await runRemoteSetup(
