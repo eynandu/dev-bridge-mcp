@@ -211,6 +211,14 @@ export function buildWindowsLaunchScripts({ exePath, args = [], logPath, cmdPath
   return { cmdContent, vbsContent };
 }
 
+export function getWindowsStartupDir(homeDir = os.homedir()) {
+  const appData =
+    process.platform === 'win32' && process.env.APPDATA
+      ? process.env.APPDATA
+      : path.win32.join(homeDir, 'AppData', 'Roaming');
+  return path.win32.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
+}
+
 export function extractExistingClientSecret(homeDir = os.homedir(), platform = process.platform) {
   try {
     if (platform === 'darwin') {
@@ -454,9 +462,17 @@ function runStatus(homeDir = os.homedir(), platform = process.platform) {
     console.log('\nLaunchAgents:');
     console.log(lines.length ? lines.join('\n') : '  (none loaded)');
   } else if (platform === 'win32') {
+    const startupDir = getWindowsStartupDir(homeDir);
     for (const task of [WIN_HTTP_TASK, WIN_CFD_TASK]) {
       const q = spawnSync('schtasks', ['/Query', '/TN', task, '/FO', 'LIST'], { encoding: 'utf8', windowsHide: true });
-      console.log(`\nTask ${task}: ${q.status === 0 ? 'installed' : 'not installed'}`);
+      const startupVbs = path.win32.join(startupDir, `${task}.vbs`);
+      const statusLabel =
+        q.status === 0
+          ? 'installed (Scheduled Task)'
+          : fs.existsSync(startupVbs)
+            ? 'installed (Startup folder fallback)'
+            : 'not installed';
+      console.log(`\nTask ${task}: ${statusLabel}`);
     }
   } else {
     for (const unit of [LINUX_HTTP_UNIT, LINUX_CFD_UNIT]) {
@@ -490,19 +506,25 @@ function runRestart(homeDir = os.homedir(), platform = process.platform) {
   if (platform === 'win32') {
     const dataDir = path.join(homeDir, '.dev-bridge-mcp');
     stopWindowsProcessesByMarkers(['start-http.cmd', 'dev-bridge-http.mjs', 'start-cloudflared.cmd', 'dev-bridge-win.yml']);
+    const startupDir = getWindowsStartupDir(homeDir);
     for (const [task, vbsName] of [
       [WIN_HTTP_TASK, 'start-http.vbs'],
       [WIN_CFD_TASK, 'start-cloudflared.vbs'],
     ]) {
       const q = spawnSync('schtasks', ['/Query', '/TN', task], { encoding: 'utf8', windowsHide: true });
-      if (q.status !== 0) continue;
-      spawnSync('schtasks', ['/End', '/TN', task], { windowsHide: true });
-      const runRes = spawnSync('schtasks', ['/Run', '/TN', task], { windowsHide: true });
-      if (runRes.status !== 0) {
-        const vbs = path.join(dataDir, vbsName);
-        if (fs.existsSync(vbs)) spawnSync('wscript.exe', ['//B', vbs], { windowsHide: true });
+      const vbs = path.join(dataDir, vbsName);
+      const startupVbs = path.win32.join(startupDir, `${task}.vbs`);
+      if (q.status === 0) {
+        spawnSync('schtasks', ['/End', '/TN', task], { windowsHide: true });
+        const runRes = spawnSync('schtasks', ['/Run', '/TN', task], { windowsHide: true });
+        if (runRes.status !== 0 && fs.existsSync(vbs)) {
+          spawnSync('wscript.exe', ['//B', vbs], { windowsHide: true });
+        }
+        console.log(`Restarted ${task}`);
+      } else if (fs.existsSync(startupVbs) || fs.existsSync(vbs)) {
+        spawnSync('wscript.exe', ['//B', fs.existsSync(vbs) ? vbs : startupVbs], { windowsHide: true });
+        console.log(`Restarted ${task} (Startup folder fallback)`);
       }
-      console.log(`Restarted ${task}`);
     }
     return;
   }
@@ -532,10 +554,16 @@ function runUninstall(homeDir = os.homedir(), platform = process.platform) {
   if (platform === 'win32') {
     const dataDir = path.join(homeDir, '.dev-bridge-mcp');
     stopWindowsProcessesByMarkers(['start-http.cmd', 'dev-bridge-http.mjs', 'start-cloudflared.cmd', 'dev-bridge-win.yml']);
+    const startupDir = getWindowsStartupDir(homeDir);
     for (const task of [WIN_HTTP_TASK, WIN_CFD_TASK]) {
       spawnSync('schtasks', ['/End', '/TN', task], { windowsHide: true });
       const del = spawnSync('schtasks', ['/Delete', '/F', '/TN', task], { windowsHide: true });
       if (del.status === 0) console.log(`Removed Scheduled Task ${task}`);
+      const startupVbs = path.win32.join(startupDir, `${task}.vbs`);
+      if (fs.existsSync(startupVbs)) {
+        fs.unlinkSync(startupVbs);
+        console.log(`Removed Startup fallback ${startupVbs}`);
+      }
     }
     for (const f of ['start-http.cmd', 'start-http.vbs', 'start-cloudflared.cmd', 'start-cloudflared.vbs']) {
       const p = path.join(dataDir, f);
@@ -743,16 +771,36 @@ export async function runRemoteSetup(argv = process.argv.slice(2), { platform = 
       for (const item of generated) {
         writePrivateFile(item.path, item.content);
       }
+      const startupDir = getWindowsStartupDir(homeDir);
       const registerAndRun = (taskName, vbsPath) => {
         const tr = `wscript.exe //B "${vbsPath}"`;
+        const startupVbs = path.win32.join(startupDir, `${taskName}.vbs`);
         const created = spawnSync('schtasks', ['/Create', '/F', '/SC', 'ONLOGON', '/RL', 'LIMITED', '/TN', taskName, '/TR', tr], {
           encoding: 'utf8',
           windowsHide: true,
         });
         if (created.status === 0) {
+          if (fs.existsSync(startupVbs)) {
+            try {
+              fs.unlinkSync(startupVbs);
+            } catch {
+              // ignore
+            }
+          }
           spawnSync('schtasks', ['/Run', '/TN', taskName], { windowsHide: true });
+          console.log(`[setup] Registered Scheduled Task "${taskName}" (runs on logon).`);
         } else {
-          // Fallback: launch directly via wscript
+          // Fallback for non-admin PowerShell: install into user's Startup folder so auto-start still survives reboots
+          try {
+            writePrivateFile(startupVbs, fs.readFileSync(vbsPath, 'utf8'));
+            console.log(
+              `[setup] Scheduled Task "${taskName}" unavailable in non-admin shell; installed Startup folder auto-start: ${startupVbs}`
+            );
+          } catch (err) {
+            console.warn(
+              `[setup] Warning: failed to register Scheduled Task and Startup fallback for "${taskName}": ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
           execFileSync('wscript.exe', ['//B', vbsPath], { windowsHide: true });
         }
       };
